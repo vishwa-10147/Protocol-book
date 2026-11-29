@@ -55,7 +55,8 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "artifactName": "Protocol-Book-Setup-${version}.${ext}"
     },
     "mac": {
       "icon": "build/icon.png",
@@ -68,7 +69,8 @@
             "arm64"
           ]
         }
-      ]
+      ],
+      "artifactName": "Protocol-Book-${version}-${arch}.${ext}"
     },
     "linux": {
       "icon": "build/icon.png",
@@ -76,7 +78,11 @@
       "target": [
         "AppImage"
       ],
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "artifactName": "Protocol-Book-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Protocol-Book-${version}-portable.${ext}"
     }
   },
   "desktopName": "protocol-book.desktop"
