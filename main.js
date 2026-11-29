@@ -540,7 +540,9 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     settings = settingsStore.load(settingsFile());
-    if (process.platform === 'win32') app.setAppUserModelId('com.protocolbook.app');   // needed for notifications
+    // Installed builds: matches the Start-menu shortcut, which notifications and the taskbar icon need.
+    // Not in development, where no such shortcut exists and Windows would show Electron's icon instead.
+    if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId('com.protocolbook.app');
     hardenSession();
     createTray();
     buildMenu();
