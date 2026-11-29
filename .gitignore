@@ -1,0 +1,5 @@
+node_modules/
+dist/
+protocol-book.json
+protocol-book.json.bak
+*.tmp

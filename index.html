@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<title>Protocol Book</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-title">
+    <h1>Protocol Book</h1>
+    <p>Every protocol gets a three-digit id, hashed from its name.</p>
+    <p class="sync" id="syncStatus" data-state="loading" role="status"></p>
+  </div>
+  <div class="top-actions">
+    <button type="button" class="btn" id="exportJson">Export JSON</button>
+    <button type="button" class="btn" id="exportTxt">Export TXT</button>
+    <label class="btn" for="importFile">Import JSON</label>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- ADD A PROTOCOL -->
+  <section class="panel add" aria-labelledby="addTitle">
+    <h2 id="addTitle">New protocol</h2>
+
+    <form id="protocolForm" novalidate>
+      <div class="field">
+        <label for="name">Name</label>
+        <input id="name" name="name" type="text" autocomplete="off" maxlength="16"
+               placeholder="SLEEP8" aria-describedby="nameHelp idPreview">
+        <p class="hint" id="nameHelp">One word, or an abbreviation. Letters and numbers only.</p>
+        <p class="id-preview" id="idPreview" aria-live="polite">Id appears here as you type.</p>
+      </div>
+
+      <div class="field">
+        <label for="working">Working</label>
+        <textarea id="working" name="working" rows="5"
+                  placeholder="The procedure and structure, one step per line."></textarea>
+      </div>
+
+      <div class="field">
+        <label for="rules">Rules</label>
+        <textarea id="rules" name="rules" rows="4"
+                  placeholder="One rule per line."></textarea>
+      </div>
+
+      <fieldset class="field">
+        <legend>Status</legend>
+        <div class="segmented" role="radiogroup">
+          <label><input type="radio" name="status" value="ACTIVE" checked><span>Active</span></label>
+          <label><input type="radio" name="status" value="IDLE"><span>Idle</span></label>
+          <label><input type="radio" name="status" value="DEACTIVATED"><span>Deactivated</span></label>
+        </div>
+      </fieldset>
+
+      <p class="hint">Created date and time are recorded automatically when you save.</p>
+      <p class="form-error" id="formError" role="alert"></p>
+
+      <button type="submit" class="btn primary wide">Save protocol</button>
+    </form>
+  </section>
+
+  <!-- THE BOOK -->
+  <section class="book" aria-labelledby="bookTitle">
+    <div class="book-head">
+      <h2 id="bookTitle">The book</h2>
+      <p class="counts" id="counts"></p>
+    </div>
+
+    <div class="tools">
+      <div class="segmented small" role="radiogroup" aria-label="Filter by status">
+        <label><input type="radio" name="filter" value="ALL" checked><span>All</span></label>
+        <label><input type="radio" name="filter" value="ACTIVE"><span>Active</span></label>
+        <label><input type="radio" name="filter" value="IDLE"><span>Idle</span></label>
+        <label><input type="radio" name="filter" value="DEACTIVATED"><span>Deactivated</span></label>
+      </div>
+      <input type="search" id="search" class="search" placeholder="Search by id or name" aria-label="Search protocols">
+    </div>
+
+    <div id="list" class="list"></div>
+    <p class="empty" id="empty" hidden></p>
+  </section>
+
+</main>
+
+<!-- COLLISION DIALOG -->
+<dialog id="collisionDialog" aria-labelledby="collisionTitle">
+  <h2 id="collisionTitle">That id is already taken</h2>
+  <p id="collisionMsg"></p>
+
+  <p class="dlg-label">Try one of these names</p>
+  <div class="suggestions" id="suggestions"></div>
+
+  <p class="dlg-label"><label for="customName">Or type another name</label></p>
+  <div class="custom-row">
+    <input id="customName" type="text" autocomplete="off" maxlength="16" placeholder="NEWNAME">
+    <button type="button" class="btn primary" id="useCustom">Use this name</button>
+  </div>
+  <p class="id-preview" id="customPreview" aria-live="polite"></p>
+
+  <div class="dlg-foot">
+    <button type="button" class="btn" id="cancelCollision">Cancel</button>
+  </div>
+</dialog>
+
+<!-- EDIT DIALOG -->
+<dialog id="editDialog" aria-labelledby="editTitle">
+  <h2 id="editTitle">Edit protocol</h2>
+  <form id="editForm" novalidate>
+    <div class="field">
+      <label for="editName">Name</label>
+      <input id="editName" type="text" autocomplete="off" maxlength="16">
+      <p class="id-preview" id="editPreview" aria-live="polite"></p>
+      <p class="hint">Renaming changes the id, because the id is hashed from the name. Created date and status stay the same.</p>
+    </div>
+    <div class="field">
+      <label for="editWorking">Working</label>
+      <textarea id="editWorking" rows="5"></textarea>
+    </div>
+    <div class="field">
+      <label for="editRules">Rules</label>
+      <textarea id="editRules" rows="4"></textarea>
+    </div>
+    <p class="form-error" id="editError" role="alert"></p>
+    <div class="dlg-foot">
+      <button type="button" class="btn" id="cancelEdit">Cancel</button>
+      <button type="submit" class="btn primary">Save changes</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- DELETE DIALOG -->
+<dialog id="deleteDialog" aria-labelledby="deleteTitle">
+  <h2 id="deleteTitle">Delete this protocol?</h2>
+  <p id="deleteMsg"></p>
+  <div class="dlg-foot">
+    <button type="button" class="btn" id="cancelDelete">Keep it</button>
+    <button type="button" class="btn danger" id="confirmDelete">Delete protocol</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

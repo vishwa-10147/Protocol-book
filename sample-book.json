@@ -1,0 +1,39 @@
+{
+  "book": "Protocol Book",
+  "version": 1,
+  "exported": "2026-11-29T00:00:00.000Z",
+  "protocols": [
+    {
+      "id": 270,
+      "name": "SLEEP8",
+      "working": "Sleep 8 hours every night.\nLights out by 11:00 PM.\nPhone charges outside reach.",
+      "rules": "No screens for the last 30 minutes.\nWake time stays the same on weekends.",
+      "created": "2026-11-22T07:30:00.000Z",
+      "status": "ACTIVE"
+    },
+    {
+      "id": 726,
+      "name": "WEEKLYREVIEW",
+      "working": "Sunday evening, 20 minutes.\nList what got done.\nDelete or tweak one protocol.",
+      "rules": "Always on Sunday.\nChange at most one protocol per week.",
+      "created": "2026-11-23T16:00:00.000Z",
+      "status": "ACTIVE"
+    },
+    {
+      "id": 799,
+      "name": "PARKINGLOT",
+      "working": "Write the idea in the notes file.\nWait 24 hours.\nDecide: build, keep, or drop.",
+      "rules": "No building on the same day an idea shows up.",
+      "created": "2026-11-24T10:15:00.000Z",
+      "status": "IDLE"
+    },
+    {
+      "id": 936,
+      "name": "DEEPWORK",
+      "working": "90 minute focused block on one task.\n10 minute break.\nWrite down what was finished.",
+      "rules": "Phone on silent.\nOne task per block.\nA task counts only when it passes its done check.",
+      "created": "2026-11-22T07:45:00.000Z",
+      "status": "ACTIVE"
+    }
+  ]
+}
