@@ -200,7 +200,7 @@ test('security: the page has no Node, no network, and only the two-function brid
     try { await fetch('https://example.com/'); out.fetch = 'allowed'; } catch (err) { out.fetch = 'blocked'; }
     return out;
   });
-  expect(probe).toEqual({ require: 'undefined', process: 'undefined', bridge: ['load', 'onChanged', 'onShow', 'save'], fetch: 'blocked' });
+  expect(probe).toEqual({ require: 'undefined', process: 'undefined', bridge: ['checkForUpdates', 'load', 'onChanged', 'onShow', 'save', 'version'], fetch: 'blocked' });
 
   // Navigation away is refused, and no new window can open.
   const before = page.url();
@@ -235,6 +235,14 @@ test('the collision dialog offers free names', async () => {
   await page.locator('.suggestion').first().click();
   await waitSaved(page);
   await expect(page.locator('.entry')).toHaveCount(2);
+  await app.close();
+});
+
+test('the footer shows the app version from package.json', async () => {
+  const { app, page } = await launch();
+  const version = require('../package.json').version;
+  await expect(page.locator('#appVersion')).toHaveText(`Protocol Book v${version}`);
+  await expect(page.locator('#checkUpdates')).toBeVisible();
   await app.close();
 });
 

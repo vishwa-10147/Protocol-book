@@ -112,6 +112,19 @@ ipcMain.handle('book:save', (event, payload) => {
   }
 });
 
+// The version shown at the bottom of the page.
+ipcMain.handle('app:info', event => {
+  if (!fromOurPage(event)) return { ok: false, error: 'Request blocked.' };
+  return { ok: true, version: app.getVersion() };
+});
+
+// The footer's "Check for updates" link. Same as Options > Check for updates now.
+ipcMain.handle('app:check-updates', event => {
+  if (!fromOurPage(event)) return { ok: false, error: 'Request blocked.' };
+  checkForUpdates(true);
+  return { ok: true };
+});
+
 // Tells the page that the book changed underneath it (restore, new folder), so it reloads.
 function notifyBookChanged() {
   if (win) win.webContents.send('book:changed');

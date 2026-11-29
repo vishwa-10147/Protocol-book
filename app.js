@@ -941,6 +941,23 @@ function startApp() {
     }
   });
 
+  /* ---------- version + updates (footer) ---------- */
+
+  async function showVersion() {
+    if (!bridge || !bridge.version) {
+      $('appVersion').textContent = 'Protocol Book · browser version';
+      return;
+    }
+    try {
+      $('appVersion').textContent = `Protocol Book v${await bridge.version()}`;
+      $('checkUpdates').hidden = false;
+    } catch (err) { /* keep the plain name */ }
+  }
+  $('checkUpdates').addEventListener('click', () => {
+    bridge.checkForUpdates().catch(err => toast(`Update check failed: ${err.message}`));
+  });
+  showVersion();
+
   /* ---------- start ---------- */
 
   async function init() {

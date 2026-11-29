@@ -603,6 +603,22 @@ dialog strong { color: var(--ink); font-family: var(--mono); }
 #editDialog .field > label { color: var(--ink); }
 #editDialog .hint { color: var(--ink-soft); }
 
+/* ---------- footer ---------- */
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  padding: 18px 16px 28px;
+  border-top: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+.foot .link-action { font-size: 0.82rem; }
+
 /* ---------- toast ---------- */
 
 .toast {

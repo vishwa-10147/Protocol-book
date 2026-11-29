@@ -86,7 +86,9 @@ Computers managed by a school or employer may block unsigned apps by policy. In 
 
 ### Updates
 
-Update checks are **off** until you turn them on in **Options → Check for updates automatically**. **Options → Check for updates now…** works at any time. When an update is found, the app asks before downloading and before restarting.
+Your version is shown at the bottom of the window (and in **Help → About Protocol Book**). Compare it with the newest one on the [Releases](https://github.com/vishwa-10147/Protocol-book/releases) page, or click **Check for updates** next to it.
+
+Automatic update checks are **off** until you turn them on in **Options → Check for updates automatically**. **Options → Check for updates now…** works at any time. When an update is found, the app asks before downloading and before restarting.
 
 The Windows installer and the Linux AppImage can update themselves. macOS only lets signed apps replace themselves, and the portable `.exe` has nowhere to install to, so on those the app opens the Releases page instead. Version 1.0.0 had no updater: install 1.1.0 once by hand.
 

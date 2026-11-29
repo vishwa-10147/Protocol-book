@@ -1,6 +1,7 @@
 'use strict';
 // The only door between the page and the rest of the computer.
-// The page can load and save the book, and hear when the app wants it to reload or switch view.
+// The page can load and save the book, read the app version, ask for an update check,
+// and hear when the app wants it to reload or switch view.
 // Nothing else: no file paths in, no Node, no raw ipcRenderer.
 
 const { contextBridge, ipcRenderer } = require('electron');
@@ -19,6 +20,12 @@ contextBridge.exposeInMainWorld('bookStore', {
   async save(payload) {
     const r = await call('book:save', payload);
     return { updated: r.updated };
+  },
+  async version() {
+    return (await call('app:info')).version;
+  },
+  async checkForUpdates() {
+    await call('app:check-updates');
   },
   // The callbacks get plain values only, never the IPC event object.
   onChanged(cb) {
