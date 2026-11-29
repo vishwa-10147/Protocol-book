@@ -2,4 +2,8 @@ node_modules/
 dist/
 protocol-book.json
 protocol-book.json.bak
+backups/
 *.tmp
+playwright-report/
+test-results/
+__pycache__/

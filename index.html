@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'">
 <title>Protocol Book</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -23,7 +23,37 @@
   </div>
 </header>
 
-<main class="layout">
+<p class="blocked-msg" id="blockedMsg" role="alert"></p>
+
+<nav class="tabs" role="tablist" aria-label="View">
+  <button type="button" role="tab" class="tab" id="tabToday" data-view-tab="today" aria-controls="todayView" aria-selected="true">
+    Today <span class="tab-badge" id="todayBadge"></span>
+  </button>
+  <button type="button" role="tab" class="tab" id="tabBook" data-view-tab="book" aria-controls="bookView" aria-selected="false" tabindex="-1">
+    The book <span class="tab-badge warn" id="reviewBadge" title="Protocols due for review" hidden></span>
+  </button>
+</nav>
+
+<!-- TODAY -->
+<main class="today" id="todayView" role="tabpanel" aria-labelledby="tabToday">
+  <div class="today-head">
+    <h2 id="todayDate">Today</h2>
+    <p class="today-progress" id="todayProgress" aria-live="polite"></p>
+  </div>
+  <progress id="todayBar" class="today-bar" value="0" max="1" aria-label="Done today"></progress>
+
+  <ul class="today-list" id="todayList"></ul>
+  <p class="empty" id="todayEmpty" hidden>No active protocols yet. Add one in The book and set it to Active.</p>
+
+  <section class="review" id="reviewSection" aria-labelledby="reviewTitle" hidden>
+    <h2 id="reviewTitle">Due for review</h2>
+    <p class="hint">Not reviewed for 30 days or more. Read it, adjust it if needed, then mark it reviewed. Saving an edit also counts.</p>
+    <ul class="review-list" id="reviewList"></ul>
+  </section>
+</main>
+
+<!-- THE BOOK -->
+<main class="layout" id="bookView" role="tabpanel" aria-labelledby="tabBook" hidden>
 
   <!-- ADD A PROTOCOL -->
   <section class="panel add" aria-labelledby="addTitle">
@@ -39,15 +69,23 @@
       </div>
 
       <div class="field">
-        <label for="working">Working</label>
-        <textarea id="working" name="working" rows="5"
-                  placeholder="The procedure and structure, one step per line."></textarea>
+        <label for="newTrigger">When</label>
+        <textarea id="newTrigger" rows="2" placeholder="The situation that starts it, e.g. After lunch, or When I feel stuck."></textarea>
       </div>
 
       <div class="field">
-        <label for="rules">Rules</label>
-        <textarea id="rules" name="rules" rows="4"
-                  placeholder="One rule per line."></textarea>
+        <label for="newWorking">Working</label>
+        <textarea id="newWorking" rows="4" placeholder="The procedure and structure, one step per line."></textarea>
+      </div>
+
+      <div class="field">
+        <label for="newDoneWhen">Done when</label>
+        <textarea id="newDoneWhen" rows="2" placeholder="How you know it is finished, e.g. 30 minutes walked."></textarea>
+      </div>
+
+      <div class="field">
+        <label for="newRules">Rules</label>
+        <textarea id="newRules" rows="3" placeholder="One rule per line."></textarea>
       </div>
 
       <fieldset class="field">
@@ -59,6 +97,24 @@
         </div>
       </fieldset>
 
+      <details class="more">
+        <summary>Reminder, tags and notes</summary>
+        <div class="field">
+          <label for="newRemind">Daily reminder</label>
+          <input id="newRemind" type="time" class="time">
+          <p class="hint">A system notification at this time on days it is not yet done.</p>
+        </div>
+        <div class="field">
+          <label for="newTags">Tags</label>
+          <input id="newTags" type="text" autocomplete="off" placeholder="health morning">
+          <p class="hint">Separate with spaces. Tags stay the same when you rename, unlike the id.</p>
+        </div>
+        <div class="field">
+          <label for="newNotes">Notes</label>
+          <textarea id="newNotes" rows="3" placeholder="Why it exists, what changed, links to anything else."></textarea>
+        </div>
+      </details>
+
       <p class="hint">Created date and time are recorded automatically when you save.</p>
       <p class="form-error" id="formError" role="alert"></p>
 
@@ -66,7 +122,6 @@
     </form>
   </section>
 
-  <!-- THE BOOK -->
   <section class="book" aria-labelledby="bookTitle">
     <div class="book-head">
       <h2 id="bookTitle">The book</h2>
@@ -74,13 +129,14 @@
     </div>
 
     <div class="tools">
-      <div class="segmented small" role="radiogroup" aria-label="Filter by status">
+      <div class="segmented small" role="radiogroup" aria-label="Filter">
         <label><input type="radio" name="filter" value="ALL" checked><span>All</span></label>
         <label><input type="radio" name="filter" value="ACTIVE"><span>Active</span></label>
         <label><input type="radio" name="filter" value="IDLE"><span>Idle</span></label>
         <label><input type="radio" name="filter" value="DEACTIVATED"><span>Deactivated</span></label>
+        <label><input type="radio" name="filter" value="REVIEW"><span>Review due</span></label>
       </div>
-      <input type="search" id="search" class="search" placeholder="Search by id or name" aria-label="Search protocols">
+      <input type="search" id="search" class="search" placeholder="Search id, name or #tag" aria-label="Search protocols">
     </div>
 
     <div id="list" class="list"></div>
@@ -110,22 +166,44 @@
 </dialog>
 
 <!-- EDIT DIALOG -->
-<dialog id="editDialog" aria-labelledby="editTitle">
+<dialog id="editDialog" class="wide-dialog" aria-labelledby="editTitle">
   <h2 id="editTitle">Edit protocol</h2>
   <form id="editForm" novalidate>
     <div class="field">
       <label for="editName">Name</label>
       <input id="editName" type="text" autocomplete="off" maxlength="16">
       <p class="id-preview" id="editPreview" aria-live="polite"></p>
-      <p class="hint">Renaming changes the id, because the id is hashed from the name. Created date and status stay the same.</p>
+      <p class="hint">Renaming changes the id, because the id is hashed from the name. Created date, status, tags and streak stay the same.</p>
+    </div>
+    <div class="field">
+      <label for="editTrigger">When</label>
+      <textarea id="editTrigger" rows="2"></textarea>
     </div>
     <div class="field">
       <label for="editWorking">Working</label>
-      <textarea id="editWorking" rows="5"></textarea>
+      <textarea id="editWorking" rows="4"></textarea>
+    </div>
+    <div class="field">
+      <label for="editDoneWhen">Done when</label>
+      <textarea id="editDoneWhen" rows="2"></textarea>
     </div>
     <div class="field">
       <label for="editRules">Rules</label>
-      <textarea id="editRules" rows="4"></textarea>
+      <textarea id="editRules" rows="3"></textarea>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label for="editRemind">Daily reminder</label>
+        <input id="editRemind" type="time" class="time">
+      </div>
+      <div class="field grow">
+        <label for="editTags">Tags</label>
+        <input id="editTags" type="text" autocomplete="off">
+      </div>
+    </div>
+    <div class="field">
+      <label for="editNotes">Notes</label>
+      <textarea id="editNotes" rows="3"></textarea>
     </div>
     <p class="form-error" id="editError" role="alert"></p>
     <div class="dlg-foot">

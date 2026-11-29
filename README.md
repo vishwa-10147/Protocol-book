@@ -5,22 +5,22 @@
 # Protocol Book
 
 **A personal ledger for the routines you want to keep.**
-Every protocol gets a three-digit id, hashed from its name, and the whole book lives in one JSON file you own.
+Decide once, when you are calm. Then tick it off every day.
 
 [![Build](https://github.com/vishwa-10147/Protocol-book/actions/workflows/build.yml/badge.svg)](https://github.com/vishwa-10147/Protocol-book/actions/workflows/build.yml)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-2446E8)
 ![Electron](https://img.shields.io/badge/built%20with-Electron-47848F)
 ![License](https://img.shields.io/badge/license-MIT-0B8F6A)
-![Network](https://img.shields.io/badge/network-none-6B7684)
+![Network](https://img.shields.io/badge/network-off%20by%20default-6B7684)
 
-[Download](#download) · [Features](#features) · [How ids work](#how-ids-work) · [Your data](#your-data) · [Build from source](#build-from-source)
+[Download](#download) · [Features](#features) · [How ids work](#how-ids-work) · [Your data](#your-data) · [Security](#security-and-privacy) · [Build from source](#build-from-source)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-    <img src="docs/screenshot.png" alt="Protocol Book showing seven protocols, each with a three-digit id" width="900">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/today-dark.png">
+    <img src="docs/today.png" alt="The Today view: a checklist of active protocols with streaks and reminder times" width="820">
   </picture>
 </p>
 
@@ -28,45 +28,51 @@ Every protocol gets a three-digit id, hashed from its name, and the whole book l
 
 Good routines fail at the moment you have to decide what to do. Protocol Book lets you decide once, when you are calm, and keep that decision somewhere you can find it, change it and trust it.
 
-Each protocol is a small, named entry with a procedure, a set of rules and a status. Names are one word (or an abbreviation) such as `SLEEP8` or `DEEPWORK`, and each name is hashed to a stable three-digit id.
+Each protocol is a small, named entry: **when** it applies, the **working** (the steps), when it is **done**, and the **rules**. Names are one word or an abbreviation, such as `SLEEP8` or `DEEPWORK`, and each name is hashed to a stable three-digit id.
 
 ## Features
 
+**Every day**
+- **Today view.** A checklist of your active protocols. Tick each one off; the app counts your streak.
+- **When and done-when.** Each protocol records the situation that starts it and how you know it is finished.
+- **Reminders.** Give a protocol a time and you get a native system notification on days it is not yet done. Reminders missed while the computer slept fire when it wakes.
+- **Runs in the tray.** Closing the window keeps reminders running (Windows and macOS; optional on Linux). It can open at login.
+- **Review dates.** Any protocol not reviewed for 30 days is flagged, so the book does not go stale.
+
+**The book**
 - **Hashed ids.** `id = SHA-256(NAME) mod 900 + 100`, always three digits from 100 to 999. Same name, same id, on every computer.
-- **Collision handling.** If two names land on the same id, the app suggests three alternative names that hash to free ids, or lets you type your own.
-- **Live JSON file.** The book is rewritten after every action: add, edit, rename, status change, delete and import.
-- **Status control.** Mark each protocol `ACTIVE`, `IDLE` or `DEACTIVATED`, and filter or search the book by status, id or name.
-- **Edit and rename.** Change the working and rules at any time. Renaming re-hashes the id and keeps the created date and status.
-- **Safe by design.** Writes are atomic, the previous version is kept as a `.bak` backup, and a damaged file is never overwritten.
-- **Private.** No accounts, no telemetry, no network code. Your protocols never leave your computer.
-- **Export and import.** Save a copy as JSON or a readable TXT, and import a JSON book back in.
-- **Cross-platform.** One codebase builds the Windows, macOS and Linux apps.
+- **Collision handling.** If two names land on the same id, the app suggests three free alternative names, or lets you type your own.
+- **Tags and notes.** Tags stay the same when you rename a protocol, unlike the id, so they are the safe way to group and find things.
+- **Status control.** `ACTIVE`, `IDLE` or `DEACTIVATED`, with filters and search by id, name or `#tag`.
+- **Export and import.** A copy as JSON or a readable TXT, and import a JSON book back in.
 
-## Example protocols
+**Your data**
+- **One JSON file you own,** rewritten after every action. Put it anywhere, for example a synced folder.
+- **Dated backups.** Every save keeps the previous version, and up to one dated snapshot every 10 minutes, kept for 90 days. Restore any of them from the File menu.
+- **Undo delete.** A delete can be undone for a few seconds (button or Ctrl+Z).
+- **Never overwritten by mistake.** Writes are atomic. A damaged file, or one from a newer version of the app, is reported and left untouched; the app goes read-only until it is fixed.
+- **Private.** No accounts, no telemetry. The app makes no network connections unless you turn on update checks.
 
-| Id | Name | Working | Status |
-|---:|---|---|---|
-| 270 | `SLEEP8` | Eight hours a night, lights out by 11 PM | Active |
-| 936 | `DEEPWORK` | 90-minute focus block, then a 10-minute break | Active |
-| 255 | `HYDRATE` | A glass of water at each break | Active |
-| 715 | `WALK30` | 30-minute walk after lunch | Active |
-| 594 | `SHUTDOWN` | Close the day: list tomorrow's top three tasks | Idle |
-| 726 | `WEEKLYREVIEW` | Sunday, 20 minutes: review, then tweak one protocol | Active |
-| 799 | `PARKINGLOT` | Write the idea down and wait 24 hours before building | Idle |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+    <img src="docs/screenshot.png" alt="The book: each protocol with its id, tags, when, working, done-when and rules" width="820">
+  </picture>
+</p>
 
 ## Download
 
-Pre-built apps are produced by GitHub Actions on every release.
+Pre-built apps are attached to every [Release](https://github.com/vishwa-10147/Protocol-book/releases).
 
 | System | File | Notes |
 |---|---|---|
-| Windows | `Protocol-Book-Setup-1.0.0.exe` | Installer with a desktop shortcut |
-| Windows | `Protocol-Book-1.0.0-portable.exe` | Portable, runs without installing |
-| macOS | `Protocol-Book-1.0.0-x64.dmg` | Intel Macs |
-| macOS | `Protocol-Book-1.0.0-arm64.dmg` | Apple Silicon Macs |
-| Linux | `Protocol-Book-1.0.0.AppImage` | Mark as executable, then double-click |
+| Windows | `Protocol-Book-Setup-1.1.0.exe` | Installer with a desktop shortcut. Can update itself. |
+| Windows | `Protocol-Book-1.1.0-portable.exe` | Runs without installing. Update by downloading again. |
+| macOS | `Protocol-Book-1.1.0-x64.dmg` | Intel Macs |
+| macOS | `Protocol-Book-1.1.0-arm64.dmg` | Apple Silicon Macs |
+| Linux | `Protocol-Book-1.1.0.AppImage` | Mark as executable, then double-click. Can update itself. |
 
-Find them under [Releases](https://github.com/vishwa-10147/Protocol-book/releases), or open the latest run in the [Actions](https://github.com/vishwa-10147/Protocol-book/actions) tab and download the artifacts.
+Each release also lists `SHA256SUMS.txt`, so you can check a download.
 
 ### First launch
 
@@ -74,9 +80,15 @@ The apps are not code-signed, so your system will warn you the first time.
 
 - **Windows:** "Windows protected your PC" → **More info** → **Run anyway**.
 - **macOS:** right-click the app → **Open** → **Open**. If macOS says the app is damaged, run `xattr -cr "/Applications/Protocol Book.app"`.
-- **Linux:** `chmod +x Protocol-Book-1.0.0.AppImage`, then run it.
+- **Linux:** `chmod +x Protocol-Book-1.1.0.AppImage`, then run it.
 
 Computers managed by a school or employer may block unsigned apps by policy. In that case, ask your administrator to allow it.
+
+### Updates
+
+Update checks are **off** until you turn them on in **Options → Check for updates automatically**. **Options → Check for updates now…** works at any time. When an update is found, the app asks before downloading and before restarting.
+
+The Windows installer and the Linux AppImage can update themselves. macOS only lets signed apps replace themselves, and the portable `.exe` has nowhere to install to, so on those the app opens the Releases page instead. Version 1.0.0 had no updater: install 1.1.0 once by hand.
 
 ## How ids work
 
@@ -90,13 +102,15 @@ Names must be a single word or an abbreviation, using letters and numbers only (
 
 With 900 possible ids, two names will eventually collide. As a rough guide, the chance reaches about one in two at around 35 protocols. When it happens, the app tells you which protocol already holds the id and offers three free alternatives.
 
+Renaming a protocol changes its id. Tags, notes, the created date, status and streak stay with it, so refer to a protocol by tag if you expect to rename it.
+
 <p align="center">
   <img src="docs/collision.png" alt="Collision dialog suggesting three free names" width="640">
 </p>
 
 ## Your data
 
-Everything is stored in a single file, `protocol-book.json`:
+Everything is stored in a single file, `protocol-book.json`. By default it lives here:
 
 | System | Location |
 |---|---|
@@ -104,61 +118,89 @@ Everything is stored in a single file, `protocol-book.json`:
 | macOS | `~/Library/Application Support/Protocol Book/protocol-book.json` |
 | Linux | `~/.config/Protocol Book/protocol-book.json` |
 
-Open it from the app with **File → Show data file in folder**. To move to another computer, copy the file to the same location there.
+**Moving it.** **File → Move book to another folder…** puts it anywhere, for example a Dropbox, OneDrive or Syncthing folder. If that folder already has a book, the app asks which one to keep. The old file is left in place as a copy. Do not run the app on two computers against the same synced file at the same moment.
+
+**Backups.** A `backups` folder sits next to the book. It holds dated snapshots (at most one every 10 minutes; the newest 30 are kept, plus one per day for 90 days) and a snapshot taken before any upgrade or restore. `protocol-book.json.bak` is always the version just before the last save. **File → Restore from backup…** restores any of them, and saves your current book as a backup first, so a restore can be undone the same way.
+
+**The format.** The file carries a `version` number. When a new version of the app changes the format, it upgrades older books automatically, after saving a `before-v2`-style snapshot of the original. A book saved by a *newer* app is never opened for writing by an older one.
 
 ```json
 {
   "book": "Protocol Book",
-  "version": 1,
+  "version": 2,
   "updated": "2026-11-29T10:15:00.000Z",
   "protocols": [
     {
       "id": 270,
       "name": "SLEEP8",
-      "working": "Sleep 8 hours every night.\nLights out by 11 PM.",
+      "status": "ACTIVE",
+      "trigger": "At 10:30 PM",
+      "working": "Lights out by 11 PM.\nPhone charges outside reach.",
+      "doneWhen": "In bed with the lights off by 11",
       "rules": "No screens for the last 30 minutes.\nSame wake time on weekends.",
+      "notes": "",
+      "tags": ["health", "night"],
+      "remind": "22:30",
       "created": "2026-11-22T07:30:00.000Z",
-      "status": "ACTIVE"
+      "reviewed": "2026-11-26T08:00:00.000Z",
+      "log": ["2026-11-27", "2026-11-28", "2026-11-29"]
     }
   ]
 }
 ```
 
-You can edit the file by hand. The app reloads it when you switch back to the window. Entries with an invalid id, a duplicate id or a duplicate name are ignored.
+`log` holds the days a protocol was ticked off (your local calendar day). You can edit the file by hand; the app reloads it when you switch back to the window. Entries with an invalid id, a duplicate id or a duplicate name are ignored.
+
+## Security and privacy
+
+- **No network unless you ask.** The page cannot make any network request. The app itself only contacts GitHub, and only for an update check you turned on or started. (On Linux, spell-check is off, because Chromium would otherwise download dictionaries from Google.)
+- **The page is locked down.** It runs sandboxed with `contextIsolation`, no Node access, and a strict Content Security Policy with no inline code. It cannot open pop-ups, navigate away, embed other pages, or read any file outside the app, including your book.
+- **A narrow bridge.** The page can only *load* and *save* the book, and only from the app's own page. Every save is validated in the main process: field types, lengths, ids, names, and unknown fields stripped.
+- **A hardened binary.** Electron fuses turn off `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` and the `--inspect` flags, and the app only loads code from its own `app.asar`.
+- **Supply chain.** Dependencies are pinned to exact versions with a lockfile. CI audits the shipped packages on every push, GitHub Actions are pinned by commit SHA, and Dependabot proposes updates.
+- **Permissions.** Every web permission request (camera, location and so on) is refused.
+
+Found a problem? Please open an issue.
 
 ## Build from source
 
-Requires [Node.js](https://nodejs.org) (LTS).
+Requires [Node.js](https://nodejs.org) 22 (LTS).
 
 ```bash
 git clone https://github.com/vishwa-10147/Protocol-book.git
 cd Protocol-book
 npm install
-npm start          # run the app
-npm test           # run the storage tests
-npm run dist       # build an installer for the current system
+npm start           # run the app
+npm test            # unit tests (storage, reminders, page logic)
+npm run test:e2e    # end-to-end tests that drive the real app
+npm run dist        # build an installer for the current system
 ```
 
 | Script | What it does |
 |---|---|
 | `npm start` | Opens the app in development |
-| `npm test` | Runs the storage module tests |
+| `npm test` | Unit tests: storage, migration, snapshots, reminders, streaks |
+| `npm run test:e2e` | Launches the real app with Playwright and clicks through it, with a throwaway data folder |
+| `npm run test:server` | Tests for the optional browser server (needs Python 3) |
+| `npm run screenshots` | Regenerates the README screenshots from the real app |
 | `npm run dist` | Builds for the system you are on |
 | `npm run dist:win` / `dist:mac` / `dist:linux` | Builds for one system |
 
-Windows apps are built on Windows, macOS apps on a Mac, and Linux apps on Linux. To get all three without owning all three, run the **Build desktop apps** workflow from the Actions tab.
+On Linux, run the end-to-end tests under `xvfb-run -a` if there is no display.
+
+Windows apps are built on Windows, macOS apps on a Mac, and Linux apps on Linux. GitHub Actions runs every test on all three systems for each push and pull request, then builds all three apps.
 
 ### Publishing a release
 
-1. Set the same version in `package.json`, for example `1.1.0`.
+1. Set the new version in `package.json`, for example `1.2.0`.
 2. Commit, then tag and push:
 
    ```bash
-   git tag v1.1.0
-   git push origin v1.1.0
+   git tag v1.2.0
+   git push origin v1.2.0
    ```
 
-3. GitHub builds all three apps and attaches them to a new [Release](https://github.com/vishwa-10147/Protocol-book/releases). The build stops early if the tag and `package.json` disagree.
+3. GitHub tests and builds all three apps, then attaches them, their update files (`latest*.yml`, `.blockmap`) and `SHA256SUMS.txt` to a new [Release](https://github.com/vishwa-10147/Protocol-book/releases). The build stops early if the tag and `package.json` disagree.
 
 On Windows PowerShell, if `npm` is blocked by the execution policy, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first, or use `npm.cmd`.
 
@@ -166,36 +208,30 @@ On Windows PowerShell, if `npm` is blocked by the execution policy, run `Set-Exe
 
 ```text
 .
-├── main.js                  Electron main process: window, menu, file access
-├── preload.js               The only bridge between the page and the file system
-├── store.js                 Reads and writes protocol-book.json (validated, atomic)
+├── main.js                  Electron main process: window, menus, tray, reminders, updates, security
+├── preload.js               The only bridge between the page and the rest of the computer
+├── store.js                 Reads and writes protocol-book.json: validation, migration, snapshots
+├── settings.js              App settings (book folder, tray, reminders, updates)
+├── reminders.js             Decides which reminders are due
 ├── index.html               The page
 ├── style.css                Styling, light and dark
-├── app.js                   Hashing, collisions, rendering, storage adapters
+├── app.js                   Hashing, collisions, Today view, rendering, storage adapters
 ├── build/icon.png           App icon, used for all three systems
 ├── docs/                    Screenshots used in this README
-├── test/store.test.js       Storage tests
+├── test/                    Unit tests
+├── e2e/                     End-to-end tests of the real app
+├── scripts/screenshots.js   Regenerates the screenshots
 ├── server.py                Optional: run in a browser instead (needs Python)
-└── .github/workflows/       Builds the Windows, macOS and Linux apps
+└── .github/                 CI workflow and Dependabot
 ```
-
-## Security and privacy
-
-- The page runs with `contextIsolation` and the sandbox on, with no Node access.
-- The preload bridge exposes two functions only: load the book and save the book.
-- The app contains no network code, blocks pop-ups and blocks navigation away from its own page.
-- Saves are validated, written to a temporary file and renamed into place, so the book is never half-written.
-- Only one copy of the app runs at a time, so two windows can never fight over the same file.
 
 ## Optional: browser version
 
-`server.py` (with `start.bat` or `start.sh`) serves the same page on `127.0.0.1` and writes the same JSON file. It needs Python 3 and nothing else. The desktop app does not need it.
+`server.py` (with `start.bat` or `start.sh`) serves the same page on `127.0.0.1` and writes the same JSON file with the same validation and backups. It needs Python 3 and nothing else. The desktop app does not need it. Reminders, the tray and updates are desktop-only.
 
-## Ideas
+## Not included
 
-- Choose where the data file lives, for example a synced folder
-- Code-signed builds to remove the first-launch warnings
-- Reminders for protocols tied to a time or trigger
+- **Code signing.** Signing certificates cost money every year (Apple about $99, a Windows certificate more), so the apps are unsigned and show a warning on first launch. Signing would also allow macOS updates.
 
 ## License
 

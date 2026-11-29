@@ -110,6 +110,106 @@ function suggestNames(name, book, count = 3) {
   return out;
 }
 
+/* ---------- days, streaks, reviews, tags ---------- */
+
+const SCHEMA_VERSION = 2;
+const REVIEW_DAYS = 30;
+const TAG_RE = /^[a-z0-9-]{1,24}$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_TEXT = 20000;
+const MAX_TAGS = 20;
+const MAX_LOG = 1100;
+const DAY_MS = 86400000;
+
+function pad(n) { return String(n).padStart(2, '0'); }
+
+// Local calendar day, e.g. 2026-11-29.
+function dayKey(d = new Date()) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function addDays(key, n) {
+  const [y, m, d] = key.split('-').map(Number);
+  return dayKey(new Date(y, m - 1, d + n));
+}
+
+// Consecutive done days ending today, or ending yesterday if today is not ticked yet.
+function streak(log, today = dayKey()) {
+  const done = new Set(log || []);
+  let day = done.has(today) ? today : addDays(today, -1);
+  let n = 0;
+  while (done.has(day)) { n++; day = addDays(day, -1); }
+  return n;
+}
+
+function daysSince(iso, now = Date.now()) {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? Infinity : Math.floor((now - t) / DAY_MS);
+}
+
+// A protocol is due for review when it has not been reviewed for 30 days. Deactivated ones never are.
+function reviewDue(p, now = Date.now()) {
+  if (p.status === 'DEACTIVATED') return false;
+  return daysSince(p.reviewed || p.created, now) >= REVIEW_DAYS;
+}
+
+// "Health, #morning  deep-work" -> ['health', 'morning', 'deep-work']
+function parseTags(text) {
+  return [...new Set(String(text || '').toLowerCase()
+    .split(/[\s,]+/).map(t => t.replace(/^#+/, '')).filter(Boolean))];
+}
+
+function tagsProblem(tags) {
+  if (tags.length > MAX_TAGS) return `Use at most ${MAX_TAGS} tags.`;
+  const bad = tags.find(t => !TAG_RE.test(t));
+  return bad ? `Tag "${bad}" can only use letters, numbers and dashes (up to 24).` : '';
+}
+
+function isDate(s) { return typeof s === 'string' && s.length <= 40 && !Number.isNaN(Date.parse(s)); }
+function text(s) { return typeof s === 'string' ? s.slice(0, MAX_TEXT) : ''; }
+
+// One protocol from a file or an import, with every field checked. Returns null if it cannot be used.
+function cleanEntry(p, now = new Date().toISOString()) {
+  if (!p || typeof p !== 'object') return null;
+  if (!Number.isInteger(p.id) || p.id < ID_MIN || p.id > 999) return null;
+  if (typeof p.name !== 'string') return null;
+  const name = normalizeName(p.name);
+  if (nameProblem(name) || !STATUSES.includes(p.status)) return null;
+  const created = isDate(p.created) ? p.created : now;
+  const tags = Array.isArray(p.tags) ? [...new Set(p.tags.filter(t => typeof t === 'string' && TAG_RE.test(t)))].slice(0, MAX_TAGS) : [];
+  const log = Array.isArray(p.log) ? [...new Set(p.log.filter(d => typeof d === 'string' && DAY_RE.test(d)))].sort().slice(-MAX_LOG) : [];
+  return {
+    id: p.id,
+    name,
+    status: p.status,
+    working: text(p.working),
+    rules: text(p.rules),
+    trigger: text(p.trigger),
+    doneWhen: text(p.doneWhen),
+    notes: text(p.notes),
+    tags,
+    remind: typeof p.remind === 'string' && TIME_RE.test(p.remind) ? p.remind : '',
+    created,
+    reviewed: isDate(p.reviewed) ? p.reviewed : created,
+    log
+  };
+}
+
+// Keeps valid, unique entries and reports how many were dropped.
+function cleanList(raw) {
+  const seenIds = new Set(), seenNames = new Set(), list = [];
+  const input = Array.isArray(raw) ? raw : [];
+  input.forEach(p => {
+    const e = cleanEntry(p);
+    if (!e || seenIds.has(e.id) || seenNames.has(e.name)) return;
+    seenIds.add(e.id);
+    seenNames.add(e.name);
+    list.push(e);
+  });
+  return { list, dropped: input.length - list.length };
+}
+
 /* ================= Part 2: the page ================= */
 
 function startApp() {
@@ -121,27 +221,30 @@ function startApp() {
   let dataPath = '';                         // full path of the data file, when known
 
   let book = [];
-  let mode = 'browser';                 // 'file' (server running) or 'browser' (fallback)
+  let mode = 'browser';                 // 'file' (server or desktop) or 'browser' (fallback)
+  let view = 'today';
   let saveChain = Promise.resolve();    // writes happen one after another, in order
   let pending = null;                   // add/edit waiting on a collision choice
   let deleteTarget = null;
   let editTarget = null;
+  let undo = null;                      // { entry, timer } for the last delete
+  let today = dayKey();
 
   /* ---------- helpers ---------- */
 
   function el(tag, props = {}, ...kids) {
     const node = document.createElement(tag);
     Object.entries(props).forEach(([k, v]) => {
+      if (v === undefined || v === null || v === false) return;
       if (k === 'class') node.className = v;
       else if (k === 'text') node.textContent = v;
       else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-      else node.setAttribute(k, v);
+      else node.setAttribute(k, v === true ? '' : v);
     });
-    kids.forEach(k => node.append(k));
+    kids.forEach(k => { if (k !== null && k !== undefined && k !== false) node.append(k); });
     return node;
   }
 
-  function pad(n) { return String(n).padStart(2, '0'); }
   function stamp(iso) {
     const d = new Date(iso);
     if (isNaN(d)) return 'unknown';
@@ -151,47 +254,32 @@ function startApp() {
     const d = new Date();
     return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
+  function ago(iso) {
+    const n = daysSince(iso);
+    if (n === Infinity) return 'never';
+    if (n <= 0) return 'today';
+    if (n === 1) return 'yesterday';
+    return `${n} days ago`;
+  }
   function label(status) { return status.charAt(0) + status.slice(1).toLowerCase(); }
-  function lines(text) { return String(text || '').split('\n').map(s => s.trim()).filter(Boolean); }
+  function lines(s) { return String(s || '').split('\n').map(x => x.trim()).filter(Boolean); }
   function bookWithout(id) { return book.filter(p => p.id !== id); }
   function keyOf(list) { return JSON.stringify([...list].sort((a, b) => a.id - b.id)); }
+  function isDone(p) { return p.log.includes(today); }
 
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, action) {
     const t = $('toast');
-    t.textContent = msg;
+    t.replaceChildren(el('span', { text: msg }));
+    if (action) {
+      t.append(el('button', { type: 'button', class: 'toast-action', text: action.label, onclick: () => { hideToast(); action.run(); } }));
+    }
+    t.classList.toggle('has-action', !!action);
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+    toastTimer = setTimeout(hideToast, action ? 8000 : 3200);
   }
-
-  /* ---------- data cleaning ---------- */
-
-  function isValidEntry(p) {
-    return p && Number.isInteger(p.id) && p.id >= 100 && p.id <= 999 &&
-      typeof p.name === 'string' && !nameProblem(normalizeName(p.name)) && STATUSES.includes(p.status);
-  }
-
-  // Keeps valid, unique entries and reports how many were dropped.
-  function clean(raw) {
-    const seenIds = new Set(), seenNames = new Set(), list = [];
-    (Array.isArray(raw) ? raw : []).forEach(p => {
-      if (!isValidEntry(p)) return;
-      const name = normalizeName(p.name);
-      if (seenIds.has(p.id) || seenNames.has(name)) return;
-      seenIds.add(p.id);
-      seenNames.add(name);
-      list.push({
-        id: p.id,
-        name,
-        working: String(p.working || ''),
-        rules: String(p.rules || ''),
-        created: p.created || new Date().toISOString(),
-        status: p.status
-      });
-    });
-    return { list, dropped: (Array.isArray(raw) ? raw.length : 0) - list.length };
-  }
+  function hideToast() { $('toast').classList.remove('show', 'has-action'); }
 
   /* ---------- saving ---------- */
 
@@ -209,11 +297,15 @@ function startApp() {
   }
 
   function payload() {
-    return { book: 'Protocol Book', version: 1, protocols: [...book].sort((a, b) => a.id - b.id) };
+    return { book: 'Protocol Book', version: SCHEMA_VERSION, protocols: [...book].sort((a, b) => a.id - b.id) };
   }
 
   // Called after every action. In file mode this rewrites protocol-book.json.
   function saveBook() {
+    if (mode === 'blocked') {
+      toast('Not saved: the book file cannot be opened right now. Fix it, then switch back to this window.');
+      return;
+    }
     if (mode === 'browser') {
       try { localStorage.setItem(LS_KEY, JSON.stringify(book)); }
       catch (err) { toast('Could not save in this browser. Use Export JSON to keep your book.'); }
@@ -266,34 +358,166 @@ function startApp() {
     }
   }
 
-  // If you edit protocol-book.json by hand, the page picks it up when you come back to it.
-  async function resync() {
+  // If the file changes outside the page (hand edit, restore, new folder), pick it up.
+  async function resync(force = false) {
+    if (mode === 'blocked') { await init(); return; }      // try the file again
     if (mode !== 'file') return;
     await saveChain;
-    if ($('syncStatus').dataset.state === 'error') { saveBook(); return; }   // retry the failed write
+    if (!force && $('syncStatus').dataset.state === 'error') { saveBook(); return; }   // retry the failed write
     try {
-      const { list } = clean(await readStore());
+      const { list } = cleanList(await readStore());
       if (keyOf(list) !== keyOf(book)) {
         book = list;
         render();
         toast('Book reloaded from the file.');
       }
+      setSync('saved', 'loaded');
     } catch (err) {
       setSync('error');
+      toast(err.message);
     }
   }
-  window.addEventListener('focus', resync);
+  window.addEventListener('focus', () => resync());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
+  if (bridge && bridge.onChanged) bridge.onChanged(() => resync(true));
+  if (bridge && bridge.onShow) bridge.onShow(v => showView(v));
 
-  /* ---------- render ---------- */
+  // A new day unticks everything, even if the window stays open overnight.
+  setInterval(() => {
+    if (dayKey() !== today) { today = dayKey(); render(); }
+  }, 30 * 1000);
+
+  /* ---------- views ---------- */
+
+  function showView(v) {
+    view = v;
+    document.querySelectorAll('[data-view-tab]').forEach(tab => {
+      const on = tab.dataset.viewTab === v;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+    });
+    $('todayView').hidden = v !== 'today';
+    $('bookView').hidden = v !== 'book';
+    render();
+  }
+  document.querySelectorAll('[data-view-tab]').forEach(tab => {
+    tab.addEventListener('click', () => showView(tab.dataset.viewTab));
+    tab.addEventListener('keydown', ev => {
+      if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+      const next = tab.dataset.viewTab === 'today' ? 'book' : 'today';
+      showView(next);
+      document.querySelector(`[data-view-tab="${next}"]`).focus();
+    });
+  });
 
   function render() {
+    const due = book.filter(p => reviewDue(p)).length;
+    $('reviewBadge').textContent = due ? String(due) : '';
+    $('reviewBadge').hidden = !due;
+    const active = book.filter(p => p.status === 'ACTIVE');
+    const done = active.filter(isDone).length;
+    $('todayBadge').textContent = active.length ? `${done}/${active.length}` : '';
+    if (view === 'today') renderToday(); else renderBook();
+  }
+
+  /* ---------- Today ---------- */
+
+  function renderToday() {
+    const d = new Date();
+    $('todayDate').textContent = d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+
+    const active = book.filter(p => p.status === 'ACTIVE')
+      .sort((a, b) => (a.remind || '99') < (b.remind || '99') ? -1 : (a.remind || '99') > (b.remind || '99') ? 1 : a.id - b.id);
+    const done = active.filter(isDone).length;
+
+    $('todayProgress').textContent = active.length
+      ? (done === active.length ? `All ${active.length} done. Well kept.` : `${done} of ${active.length} done`)
+      : '';
+    const bar = $('todayBar');
+    bar.max = Math.max(active.length, 1);
+    bar.value = done;
+    bar.hidden = !active.length;
+
+    $('todayList').replaceChildren(...active.map(todayNode));
+    $('todayEmpty').hidden = active.length > 0;
+
+    const due = book.filter(p => reviewDue(p)).sort((a, b) => a.id - b.id);
+    $('reviewSection').hidden = due.length === 0;
+    $('reviewList').replaceChildren(...due.map(p =>
+      el('li', { class: 'review-row' },
+        el('span', { class: 'review-id', text: String(p.id) }),
+        el('span', { class: 'review-name', text: p.name }),
+        el('span', { class: 'review-when', text: `reviewed ${ago(p.reviewed || p.created)}` }),
+        el('button', { type: 'button', class: 'link-action', text: 'Open', onclick: () => openInBook(p) }),
+        el('button', { type: 'button', class: 'btn small', text: 'Mark reviewed', onclick: () => markReviewed(p.id) })
+      )
+    ));
+  }
+
+  function todayNode(p) {
+    const done = isDone(p);
+    const s = streak(p.log, today);
+    const box = el('input', { type: 'checkbox', id: `done-${p.id}`, class: 'done-box' });
+    box.checked = done;
+    box.addEventListener('change', () => toggleDone(p.id, box.checked));
+
+    const meta = [];
+    if (p.remind) meta.push(el('span', { class: 'chip', text: p.remind }));
+    if (s > 0) meta.push(el('span', { class: 'chip streak', text: `${s}-day streak` }));
+
+    return el('li', { class: 'today-item' + (done ? ' done' : ''), 'data-id': String(p.id) },
+      box,
+      el('label', { for: `done-${p.id}`, class: 'today-main' },
+        el('span', { class: 'today-title' },
+          el('span', { class: 'today-id', text: String(p.id) }),
+          el('span', { class: 'today-name', text: p.name })
+        ),
+        p.trigger ? el('span', { class: 'today-line' }, el('b', { text: 'When ' }), lines(p.trigger).join(' · ')) : null,
+        p.doneWhen ? el('span', { class: 'today-line' }, el('b', { text: 'Done when ' }), lines(p.doneWhen).join(' · ')) : null,
+        !p.trigger && !p.doneWhen && lines(p.working)[0] ? el('span', { class: 'today-line', text: lines(p.working)[0] }) : null
+      ),
+      el('span', { class: 'today-meta' }, ...meta)
+    );
+  }
+
+  function toggleDone(id, on) {
+    const p = book.find(x => x.id === id);
+    if (!p) return;
+    const has = p.log.includes(today);
+    if (on && !has) p.log = [...p.log, today].sort().slice(-MAX_LOG);
+    if (!on && has) p.log = p.log.filter(d => d !== today);
+    saveBook();
+    render();
+    if (on) {
+      const active = book.filter(x => x.status === 'ACTIVE');
+      if (active.every(isDone)) toast('Every active protocol is done today.');
+    }
+  }
+
+  function markReviewed(id) {
+    const p = book.find(x => x.id === id);
+    if (!p) return;
+    p.reviewed = new Date().toISOString();
+    saveBook();
+    render();
+    toast(`${p.name} marked as reviewed.`);
+  }
+
+  function openInBook(p) {
+    $('search').value = p.name;
+    document.querySelector('input[name="filter"][value="ALL"]').checked = true;
+    showView('book');
+  }
+
+  /* ---------- Book ---------- */
+
+  function renderBook() {
     const filter = document.querySelector('input[name="filter"]:checked').value;
-    const q = $('search').value.trim().toLowerCase();
+    const q = $('search').value.trim().toLowerCase().replace(/^#/, '');
 
     const shown = book
-      .filter(p => filter === 'ALL' || p.status === filter)
-      .filter(p => !q || String(p.id).includes(q) || p.name.toLowerCase().includes(q))
+      .filter(p => filter === 'ALL' || (filter === 'REVIEW' ? reviewDue(p) : p.status === filter))
+      .filter(p => !q || String(p.id).includes(q) || p.name.toLowerCase().includes(q) || p.tags.some(t => t.includes(q)))
       .sort((a, b) => a.id - b.id);
 
     const count = s => book.filter(p => p.status === s).length;
@@ -307,45 +531,64 @@ function startApp() {
       empty.hidden = false;
       empty.textContent = book.length === 0
         ? 'The book is empty. Add your first protocol on the left.'
-        : 'No protocols match this filter.';
+        : filter === 'REVIEW' && !q ? 'Nothing is due for review.' : 'No protocols match this filter.';
     } else {
       empty.hidden = true;
     }
   }
 
+  function textBlock(title, value, cls) {
+    if (!value) return null;
+    return [el('p', { class: 'entry-label', text: title }), el('p', { class: cls || 'entry-working', text: value })];
+  }
+
   function entryNode(p) {
     const rules = lines(p.rules);
+    const due = reviewDue(p);
+    const s = streak(p.log, today);
 
     const statusPicker = el('div', { class: 'segmented small', role: 'radiogroup', 'aria-label': `Status of ${p.name}` },
-      ...STATUSES.map(s => {
-        const input = el('input', { type: 'radio', name: `status-${p.id}`, value: s });
-        input.checked = p.status === s;
-        input.addEventListener('change', () => setStatus(p.id, s));
-        return el('label', {}, input, el('span', { text: label(s) }));
+      ...STATUSES.map(st => {
+        const input = el('input', { type: 'radio', name: `status-${p.id}`, value: st });
+        input.checked = p.status === st;
+        input.addEventListener('change', () => setStatus(p.id, st));
+        return el('label', {}, input, el('span', { text: label(st) }));
       })
     );
 
-    return el('article', { class: 'entry', 'data-status': p.status },
+    const facts = [];
+    if (p.remind) facts.push(`Reminder ${p.remind}`);
+    if (s > 0) facts.push(`${s}-day streak`);
+    facts.push(`Reviewed ${ago(p.reviewed || p.created)}`);
+
+    return el('article', { class: 'entry', 'data-status': p.status, 'data-id': String(p.id) },
       el('div', { class: 'spine' },
         el('span', { class: 'entry-id', text: String(p.id) }),
         el('span', { class: 'spine-status', text: label(p.status) })
       ),
       el('div', { class: 'entry-body' },
         el('div', { class: 'entry-head' },
-          el('h3', { class: 'entry-name', text: p.name, style: 'margin:0' }),
+          el('h3', { class: 'entry-name', text: p.name }),
+          due ? el('span', { class: 'badge-review', text: 'Review due' }) : null,
           el('span', { class: 'entry-created', text: `Created ${stamp(p.created)}` })
         ),
+        p.tags.length ? el('p', { class: 'tags' }, ...p.tags.map(t => el('span', { class: 'tag', text: '#' + t }))) : null,
+        ...(textBlock('When', p.trigger) || []),
         el('p', { class: 'entry-label', text: 'Working' }),
         p.working
           ? el('p', { class: 'entry-working', text: p.working })
           : el('p', { class: 'none', text: 'No working written.' }),
+        ...(textBlock('Done when', p.doneWhen) || []),
         el('p', { class: 'entry-label', text: 'Rules' }),
         rules.length
           ? el('ul', { class: 'entry-rules' }, ...rules.map(r => el('li', { text: r })))
           : el('p', { class: 'none', text: 'No rules written.' }),
+        ...(textBlock('Notes', p.notes, 'entry-working entry-notes') || []),
+        el('p', { class: 'entry-facts', text: facts.join(' · ') }),
         el('div', { class: 'entry-foot' },
           statusPicker,
           el('div', { class: 'entry-actions' },
+            due ? el('button', { type: 'button', class: 'link-action', text: 'Mark reviewed', onclick: () => markReviewed(p.id) }) : null,
             el('button', { type: 'button', class: 'link-action', text: 'Edit', onclick: () => askEdit(p) }),
             el('button', { type: 'button', class: 'link-danger', text: 'Delete', onclick: () => askDelete(p) })
           )
@@ -354,7 +597,7 @@ function startApp() {
     );
   }
 
-  /* ---------- status + delete ---------- */
+  /* ---------- status + delete (with undo) ---------- */
 
   function setStatus(id, status) {
     const p = book.find(x => x.id === id);
@@ -368,21 +611,41 @@ function startApp() {
   function askDelete(p) {
     deleteTarget = p;
     $('deleteMsg').replaceChildren(
-      'This removes ', el('strong', { text: `${p.id} ${p.name}` }), ' from the book and from the file.'
+      'This removes ', el('strong', { text: `${p.id} ${p.name}` }), ' from the book. You can undo it for a few seconds, and dated backups keep older copies.'
     );
     $('deleteDialog').showModal();
   }
 
   $('cancelDelete').addEventListener('click', () => $('deleteDialog').close());
   $('confirmDelete').addEventListener('click', () => {
-    if (deleteTarget) {
-      book = book.filter(p => p.id !== deleteTarget.id);
-      saveBook();
-      render();
-      toast(`${deleteTarget.name} deleted.`);
-      deleteTarget = null;
-    }
+    const target = deleteTarget;
+    deleteTarget = null;
     $('deleteDialog').close();
+    if (!target) return;
+    book = book.filter(p => p.id !== target.id);
+    saveBook();
+    render();
+    undo = { entry: target };
+    toast(`${target.name} deleted.`, { label: 'Undo', run: undoDelete });
+  });
+
+  function undoDelete() {
+    if (!undo) return;
+    const e = undo.entry;
+    undo = null;
+    if (findClash(e.name, book)) { toast(`Cannot undo: ${e.name} or id ${e.id} is in use again.`); return; }
+    book.push(e);
+    saveBook();
+    render();
+    toast(`${e.name} is back.`);
+  }
+
+  document.addEventListener('keydown', ev => {
+    const mod = ev.ctrlKey || ev.metaKey;
+    if (!mod || ev.key.toLowerCase() !== 'z' || ev.shiftKey) return;
+    const t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;   // keep normal text undo
+    if (undo && $('toast').classList.contains('has-action')) { ev.preventDefault(); hideToast(); undoDelete(); }
   });
 
   /* ---------- live id preview ---------- */
@@ -417,6 +680,38 @@ function startApp() {
     return pending && pending.mode === 'edit' ? bookWithout(pending.targetId) : book;
   }
 
+  /* ---------- reading the shared fields from a form ---------- */
+
+  function readFields(prefix) {
+    const v = id => $(prefix + id).value;
+    const tags = parseTags(v('Tags'));
+    const remind = v('Remind');
+    const fields = {
+      trigger: v('Trigger').trim(),
+      working: v('Working').trim(),
+      doneWhen: v('DoneWhen').trim(),
+      rules: v('Rules').trim(),
+      notes: v('Notes').trim(),
+      tags,
+      remind: TIME_RE.test(remind) ? remind : ''
+    };
+    const tooLong = Object.entries(fields).find(([, val]) => typeof val === 'string' && val.length > MAX_TEXT);
+    const problem = tagsProblem(tags) ||
+      (remind && !TIME_RE.test(remind) ? 'Reminder must be a time like 07:30.' : '') ||
+      (tooLong ? `${tooLong[0]} is too long (max ${MAX_TEXT} characters).` : '');
+    return { fields, problem };
+  }
+
+  function fillFields(prefix, p) {
+    $(prefix + 'Trigger').value = p.trigger;
+    $(prefix + 'Working').value = p.working;
+    $(prefix + 'DoneWhen').value = p.doneWhen;
+    $(prefix + 'Rules').value = p.rules;
+    $(prefix + 'Notes').value = p.notes;
+    $(prefix + 'Tags').value = p.tags.join(' ');
+    $(prefix + 'Remind').value = p.remind;
+  }
+
   /* ---------- add a protocol ---------- */
 
   $('protocolForm').addEventListener('submit', ev => {
@@ -424,13 +719,10 @@ function startApp() {
     const name = normalizeName($('name').value);
     const problem = nameProblem(name);
     if (problem) { $('formError').textContent = problem; $('name').focus(); return; }
+    const { fields, problem: fieldProblem } = readFields('new');
+    if (fieldProblem) { $('formError').textContent = fieldProblem; return; }
 
-    pending = {
-      mode: 'add',
-      working: $('working').value.trim(),
-      rules: $('rules').value.trim(),
-      status: document.querySelector('input[name="status"]:checked').value
-    };
+    pending = { mode: 'add', fields, status: document.querySelector('input[name="status"]:checked').value };
 
     const clash = findClash(name, book);
     if (clash) { openCollision(name, clash); return; }
@@ -440,14 +732,16 @@ function startApp() {
   // Finishes an add or an edit once the final name is settled.
   function applyPending(name) {
     if (!pending) return;
+    const now = new Date().toISOString();
     if (pending.mode === 'add') {
       book.push({
         id: hashId(name),
         name,
-        working: pending.working,
-        rules: pending.rules,
-        created: new Date().toISOString(),
-        status: pending.status
+        status: pending.status,
+        ...pending.fields,
+        created: now,
+        reviewed: now,
+        log: []
       });
       saveBook();
       render();
@@ -460,10 +754,7 @@ function startApp() {
       const p = book.find(x => x.id === pending.targetId);
       if (p) {
         const renamed = p.name !== name;
-        p.name = name;
-        p.id = hashId(name);
-        p.working = pending.working;
-        p.rules = pending.rules;
+        Object.assign(p, pending.fields, { name, id: hashId(name), reviewed: now });   // saving an edit counts as a review
         saveBook();
         render();
         toast(renamed ? `Renamed to ${name}. New id ${p.id}.` : `${name} updated.`);
@@ -477,8 +768,7 @@ function startApp() {
   function askEdit(p) {
     editTarget = p;
     $('editName').value = p.name;
-    $('editWorking').value = p.working;
-    $('editRules').value = p.rules;
+    fillFields('edit', p);
     $('editError').textContent = '';
     updateEditPreview();
     $('editDialog').showModal();
@@ -503,13 +793,10 @@ function startApp() {
     const name = normalizeName($('editName').value);
     const problem = nameProblem(name);
     if (problem) { $('editError').textContent = problem; $('editName').focus(); return; }
+    const { fields, problem: fieldProblem } = readFields('edit');
+    if (fieldProblem) { $('editError').textContent = fieldProblem; return; }
 
-    pending = {
-      mode: 'edit',
-      targetId: editTarget.id,
-      working: $('editWorking').value.trim(),
-      rules: $('editRules').value.trim()
-    };
+    pending = { mode: 'edit', targetId: editTarget.id, fields };
     $('editDialog').close();
     editTarget = null;
 
@@ -577,8 +864,8 @@ function startApp() {
 
   /* ---------- export + import ---------- */
 
-  function download(filename, text, type) {
-    const url = URL.createObjectURL(new Blob([text], { type }));
+  function download(filename, body, type) {
+    const url = URL.createObjectURL(new Blob([body], { type }));
     const a = el('a', { href: url, download: filename });
     document.body.append(a);
     a.click();
@@ -601,16 +888,24 @@ function startApp() {
     const bar = '='.repeat(56);
     const thin = '-'.repeat(56);
     const out = ['PROTOCOL BOOK', `Exported ${stamp(new Date().toISOString())}`, `${book.length} protocols`, bar, ''];
+    const block = (title, value, bullet = '') => {
+      const l = lines(value);
+      out.push(`${title}:`);
+      (l.length ? l : ['(none)']).forEach(x => out.push(`  ${bullet}${x}`));
+    };
     [...book].sort((a, b) => a.id - b.id).forEach(p => {
       out.push(`[${p.id}] ${p.name}`);
-      out.push(`Status:  ${p.status}`);
-      out.push(`Created: ${stamp(p.created)}`);
-      out.push('Working:');
-      const w = lines(p.working);
-      (w.length ? w : ['(none)']).forEach(l => out.push(`  ${l}`));
-      out.push('Rules:');
-      const r = lines(p.rules);
-      (r.length ? r : ['(none)']).forEach(l => out.push(`  - ${l}`));
+      out.push(`Status:   ${p.status}`);
+      out.push(`Created:  ${stamp(p.created)}`);
+      out.push(`Reviewed: ${stamp(p.reviewed)}`);
+      if (p.remind) out.push(`Reminder: ${p.remind}`);
+      if (p.tags.length) out.push(`Tags:     ${p.tags.map(t => '#' + t).join(' ')}`);
+      out.push(`Streak:   ${streak(p.log, today)} days`);
+      block('When', p.trigger);
+      block('Working', p.working);
+      block('Done when', p.doneWhen);
+      block('Rules', p.rules, '- ');
+      if (p.notes) block('Notes', p.notes);
       out.push(thin, '');
     });
     download(`protocol-book-${fileDate()}.txt`, out.join('\n'), 'text/plain');
@@ -622,11 +917,16 @@ function startApp() {
     ev.target.value = '';
     if (!file) return;
     try {
+      if (file.size > 5 * 1024 * 1024) throw new Error('too big');
       const data = JSON.parse(await file.text());
-      const incoming = Array.isArray(data) ? data : data.protocols;
+      const incoming = Array.isArray(data) ? data : data && data.protocols;
       if (!Array.isArray(incoming)) throw new Error('shape');
+      if (data && Number.isInteger(data.version) && data.version > SCHEMA_VERSION) {
+        toast('That file was made by a newer version of Protocol Book. Update the app first.');
+        return;
+      }
 
-      const { list } = clean(incoming);
+      const { list } = cleanList(incoming);
       let added = 0;
       list.forEach(entry => {
         if (book.some(p => p.id === entry.id || p.name === entry.name)) return;
@@ -649,11 +949,21 @@ function startApp() {
     let reason = '';
 
     if (bridge) {
+      // The desktop app never keeps a second copy elsewhere: if the file cannot be read,
+      // the book is read-only until it can, so nothing written meanwhile is lost later.
       try {
         raw = await readStore();
         mode = 'file';
       } catch (err) {
-        reason = `Data file problem: ${err.message}. Saving in this app only until it is fixed. Use File > Show data file in folder.`;
+        mode = 'blocked';
+        book = [];
+        document.body.classList.add('blocked');
+        setSync('error');
+        $('syncStatus').textContent = `Cannot open the book: ${err.message}`;
+        $('blockedMsg').textContent = `${err.message} Nothing can be saved until this is fixed. Your file was not changed. ` +
+          'Use File > Show data file in folder, or File > Restore from backup. The app tries again whenever you come back to this window.';
+        showView('book');
+        return;
       }
     } else if (location.protocol === 'file:') {
       reason = 'Opened as a plain file, so saving in this browser only. Run start.bat or start.sh to save to protocol-book.json.';
@@ -666,20 +976,26 @@ function startApp() {
       }
     }
 
+    document.body.classList.remove('blocked');
     if (mode === 'file') {
-      const result = clean(raw);
+      const result = cleanList(raw);
       book = result.list;
       setSync('saved', 'loaded');
       if (result.dropped > 0) toast(`${result.dropped} invalid or duplicate entries in the file were ignored.`);
     } else {
-      book = clean(loadBrowser()).list;
+      book = cleanList(loadBrowser()).list;
       setSync('browser', reason);
     }
-    render();
+    showView(book.some(p => p.status === 'ACTIVE') ? 'today' : 'book');
   }
 
   init();
 }
 
 if (typeof document !== 'undefined') startApp();
-if (typeof module !== 'undefined') module.exports = { sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName };
+if (typeof module !== 'undefined') {
+  module.exports = {
+    sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
+    dayKey, addDays, streak, reviewDue, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+  };
+}
