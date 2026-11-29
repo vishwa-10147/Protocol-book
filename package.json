@@ -109,5 +109,13 @@
   "desktopName": "protocol-book.desktop",
   "dependencies": {
     "electron-updater": "6.8.11"
+  },
+  "overrides": {
+    "@electron/universal": {
+      "minimatch": "11.0.9"
+    },
+    "app-builder-lib": {
+      "minimatch": "11.0.9"
+    }
   }
 }
