@@ -53,7 +53,19 @@ async function openPhone(book, permission = 'granted', release = 404) {
       get: async ({ key }) => ({ value: localStorage.getItem('__prefs.' + key) }),
       set: async ({ key, value }) => { localStorage.setItem('__prefs.' + key, value); }
     };
-    window.Capacitor = { Plugins: { Preferences, LocalNotifications: {
+    // Filesystem stand-in: records files instead of writing them. Behaviour set per test
+    // through sessionStorage: '__storage' (granted / denied) and '__writeFails'.
+    window.__files = {};
+    const Filesystem = {
+      checkPermissions: async () => ({ publicStorage: sessionStorage.getItem('__storage') || 'granted' }),
+      requestPermissions: async () => ({ publicStorage: sessionStorage.getItem('__storage') || 'granted' }),
+      writeFile: async ({ path, data, directory, encoding, recursive }) => {
+        if (sessionStorage.getItem('__writeFails')) throw new Error('No space left on device');
+        window.__files[`${directory}/${path}`] = { data, encoding, recursive };
+        return { uri: `file:///storage/emulated/0/Documents/${path}` };
+      }
+    };
+    window.Capacitor = { Plugins: { Preferences, Filesystem, LocalNotifications: {
       getPending: async () => ({ notifications: window.__pending.map(n => ({ id: n.id })) }),
       cancel: async ({ notifications }) => {
         const ids = new Set(notifications.map(n => n.id));
@@ -331,5 +343,46 @@ test('phone: the animated reactor loads beside the title', async () => {
   const img = page.locator('h1 img.reactor');
   await expect(img).toBeVisible();
   await expect.poll(() => img.evaluate(i => i.complete && i.naturalWidth > 0)).toBe(true);
+  await browser.close();
+});
+
+const today8 = () => todayKey().replace(/-/g, '');
+
+test('phone export: JSON goes to Documents/ARC as a complete, valid book', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8', { log: [todayKey()] }), proto(101, 'WALK')]);
+  await page.click('#exportJson');
+  await expect(page.locator('#toast')).toHaveText(`Exported to Documents/ARC/protocol-book-${today8()}.json`);
+  const files = await page.evaluate(() => window.__files);
+  const f = files[`DOCUMENTS/ARC/protocol-book-${today8()}.json`];
+  expect(f.encoding).toBe('utf8');
+  expect(f.recursive).toBe(true);                                         // creates the ARC folder
+  const book = JSON.parse(f.data);
+  expect(book.protocols.map(p => p.name).sort()).toEqual(['SLEEP8', 'WALK']);
+  expect(book.protocols.find(p => p.id === 270).log).toContain(todayKey());
+  expect(await page.evaluate(() => document.querySelectorAll('a[download]').length)).toBe(0);  // no dead link left
+  await browser.close();
+});
+
+test('phone export: TXT is written too', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.click('#exportTxt');
+  await expect(page.locator('#toast')).toHaveText(`Exported to Documents/ARC/protocol-book-${today8()}.txt`);
+  const files = await page.evaluate(() => window.__files);
+  expect(files[`DOCUMENTS/ARC/protocol-book-${today8()}.txt`].data).toContain('SLEEP8');
+  await browser.close();
+});
+
+test('phone export: a refused permission or a failed write says so, never a silent no-op', async () => {
+  let { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.evaluate(() => sessionStorage.setItem('__storage', 'denied'));
+  await page.click('#exportJson');
+  await expect(page.locator('#toast')).toHaveText(/Not exported: allow storage access/);
+  expect(await page.evaluate(() => Object.keys(window.__files).length)).toBe(0);
+  await browser.close();
+
+  ({ browser, page } = await openPhone([proto(270, 'SLEEP8')]));
+  await page.evaluate(() => sessionStorage.setItem('__writeFails', '1'));
+  await page.click('#exportJson');
+  await expect(page.locator('#toast')).toHaveText('Not exported: No space left on device');
   await browser.close();
 });

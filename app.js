@@ -964,7 +964,25 @@ function startApp() {
 
   /* ---------- export + import ---------- */
 
+  // Android's web view ignores download links, so the phone app writes the file itself
+  // into the shared Documents/ARC folder, where Files, Drive or a USB cable can reach it.
+  const phoneFiles = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+  async function savePhoneFile(filename, body) {
+    try {
+      if ((await phoneFiles.checkPermissions()).publicStorage !== 'granted' &&
+          (await phoneFiles.requestPermissions()).publicStorage !== 'granted') {
+        toast('Not exported: allow storage access for ARC in Android settings.');
+        return;
+      }
+      await phoneFiles.writeFile({ path: `ARC/${filename}`, data: body, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+      toast(`Exported to Documents/ARC/${filename}`);
+    } catch (err) {
+      toast(`Not exported: ${err.message}`);
+    }
+  }
+
   function download(filename, body, type) {
+    if (phoneFiles) return savePhoneFile(filename, body);
     const url = URL.createObjectURL(new Blob([body], { type }));
     const a = el('a', { href: url, download: filename });
     document.body.append(a);
