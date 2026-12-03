@@ -45,6 +45,7 @@
       "index.html",
       "style.css",
       "app.js",
+      "arc-reactor.svg",
       "package.json",
       "build/icon.png"
     ],

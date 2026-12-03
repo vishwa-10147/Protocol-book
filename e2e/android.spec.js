@@ -10,7 +10,7 @@ const { buildWww } = require('../scripts/android-sync');
 const WWW = buildWww();
 const ORIGIN = 'https://app.test';
 const VERSION = require('../package.json').version;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
 function todayKey(d = new Date()) {
   const p = n => String(n).padStart(2, '0');
@@ -323,5 +323,13 @@ test('voice: with reduced motion, text appears without animation', async () => {
   await page.goto(`${ORIGIN}/index.html`);
   const anim = await page.locator('#greeting .ch').first().evaluate(e => getComputedStyle(e).animationName);
   expect(anim).toBe('none');
+  await browser.close();
+});
+
+test('phone: the animated reactor loads beside the title', async () => {
+  const { browser, page } = await openPhone([]);
+  const img = page.locator('h1 img.reactor');
+  await expect(img).toBeVisible();
+  await expect.poll(() => img.evaluate(i => i.complete && i.naturalWidth > 0)).toBe(true);
   await browser.close();
 });

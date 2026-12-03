@@ -13,7 +13,7 @@ const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 function buildWww() {
   fs.rmSync(WWW, { recursive: true, force: true });
   fs.mkdirSync(WWW);
-  for (const f of ['style.css', 'app.js']) fs.copyFileSync(path.join(ROOT, f), path.join(WWW, f));
+  for (const f of ['style.css', 'app.js', 'arc-reactor.svg']) fs.copyFileSync(path.join(ROOT, f), path.join(WWW, f));
 
   const CSP = "connect-src 'self'";
   const html = read('index.html');

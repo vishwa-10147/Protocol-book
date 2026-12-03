@@ -654,6 +654,8 @@ body {
 /* Type scale (1.25 ratio): 0.8 / 1 / 1.25 / 1.56 / 2.44rem. Light and wide for the title,
    semibold and slightly tracked for headings and names, regular for reading. */
 body { font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.top h1 { display: flex; align-items: center; gap: 14px; }
+.reactor { width: 1.25em; height: 1.25em; flex: none; filter: drop-shadow(0 0 10px rgba(95, 227, 255, 0.55)); }
 .top h1 { font-size: 2.44rem; font-weight: 300; letter-spacing: 0.12em; color: var(--accent); text-shadow: var(--glow); }
 h2 { font-size: 1.56rem; font-weight: 600; letter-spacing: 0.04em; }
 .panel h2, dialog h2 { font-size: 1.25rem; }
