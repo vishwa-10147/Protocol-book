@@ -1,0 +1,293 @@
+'use strict';
+// The page as the Android app runs it: the www/ copy (with its own security policy), phone-sized,
+// saving in the WebView, with a stand-in for Capacitor's LocalNotifications plugin that records
+// what would be scheduled on the phone, and a stand-in for GitHub's releases API.
+const { test, expect, chromium } = require('@playwright/test');
+const fs = require('fs');
+const path = require('path');
+const { buildWww } = require('../scripts/android-sync');
+
+const WWW = buildWww();
+const ORIGIN = 'https://app.test';
+const VERSION = require('../package.json').version;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+
+function todayKey(d = new Date()) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+const proto = (id, name, extra = {}) => ({
+  id, name, status: 'ACTIVE', working: 'Step one.', rules: '', trigger: '', doneWhen: '', notes: '',
+  tags: [], remind: '23:59', created: new Date().toISOString(), reviewed: new Date().toISOString(), log: [], ...extra
+});
+
+// `release` is what GitHub's "latest release" answers, or a status number for an error.
+async function openPhone(book, permission = 'granted', release = 404) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  await page.route(`${ORIGIN}/**`, route => {
+    const file = path.join(WWW, new URL(route.request().url()).pathname.slice(1) || 'index.html');
+    if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] });
+  });
+  page.githubCalls = 0;
+  await page.route('https://api.github.com/**', route => {
+    page.githubCalls++;
+    if (typeof release === 'number') return route.fulfill({ status: release, body: '{}' });
+    route.fulfill({ json: release, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  page.downloads = [];
+  await page.route('https://github.com/**', route => { page.downloads.push(route.request().url()); route.fulfill({ body: 'apk' }); });
+  await page.addInitScript(([seed, perm]) => {
+    // Seed once per test: a reload must see what the app left, not a fresh seed.
+    if (!sessionStorage.getItem('__seeded')) {
+      sessionStorage.setItem('__seeded', '1');
+      if (seed) localStorage.setItem('protocolBook.v1', JSON.stringify(seed));
+    }
+    window.__pending = [];
+    window.__calls = [];
+    window.__perm = perm;
+    // Android Preferences stand-in, kept apart from the page's own storage key.
+    const Preferences = {
+      get: async ({ key }) => ({ value: localStorage.getItem('__prefs.' + key) }),
+      set: async ({ key, value }) => { localStorage.setItem('__prefs.' + key, value); }
+    };
+    window.Capacitor = { Plugins: { Preferences, LocalNotifications: {
+      getPending: async () => ({ notifications: window.__pending.map(n => ({ id: n.id })) }),
+      cancel: async ({ notifications }) => {
+        const ids = new Set(notifications.map(n => n.id));
+        window.__pending = window.__pending.filter(n => !ids.has(n.id));
+      },
+      checkPermissions: async () => ({ display: window.__perm }),
+      requestPermissions: async () => ({ display: window.__perm }),
+      schedule: async ({ notifications }) => {
+        window.__calls.push('schedule');
+        window.__pending.push(...notifications.map(n => ({
+          id: n.id, title: n.title, at: n.schedule.at.toISOString(), extra: n.extra, actionTypeId: n.actionTypeId
+        })));
+      },
+      checkExactNotificationSetting: async () => ({ exact_alarm: 'granted' }),
+      // Slow on purpose: Android attaches buttons at schedule time, so this must finish first.
+      registerActionTypes: ({ types }) => new Promise(r => setTimeout(() => {
+        window.__calls.push('register'); window.__actionTypes = types; r();
+      }, 300)),
+      addListener: (event, cb) => { if (event === 'localNotificationActionPerformed') window.__onAction = cb; }
+    } } };
+  }, [book, permission]);
+  await page.goto(`${ORIGIN}/index.html`);
+  const pending = () => page.evaluate(() => window.__pending);
+  // What Android does when the user taps a button on notification `id`.
+  const tap = (actionId, id) => page.evaluate(([a, i]) =>
+    window.__onAction({ actionId: a, notification: window.__pending.find(n => n.id === i) }), [actionId, id]);
+  return { browser, page, pending, tap };
+}
+
+test('phone: the book saves on the phone and reminders are scheduled', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect(page.locator('#syncStatus')).toHaveText(/Saved on this phone/);
+  await expect(page.locator('#phoneReminders')).toHaveText('Reminders: on');
+  await expect.poll(async () => (await pending()).map(n => n.id)).toContain(27001);   // tomorrow
+  expect((await pending())[0].title).toBe('270 SLEEP8');
+  await browser.close();
+});
+
+test('phone: ticking today drops only today\'s alert, and it survives a restart', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  await expect.poll(async () => (await pending()).map(n => n.id)).not.toContain(27000);
+  expect((await pending()).map(n => n.id)).toContain(27001);
+
+  await page.reload();
+  await expect(page.locator('.today-item[data-id="270"] input[type=checkbox]')).toBeChecked();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved[0].log).toContain(todayKey());
+  await browser.close();
+});
+
+test('phone: turning reminders off cancels them all, on brings them back', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8'), proto(101, 'WALK', { remind: '' })]);
+  await expect.poll(async () => (await pending()).length).toBeGreaterThanOrEqual(13);   // 14 days, 13 if run at 23:59
+  await page.click('#phoneReminders');
+  await expect(page.locator('#phoneReminders')).toHaveText('Reminders: off');
+  await expect.poll(async () => (await pending()).length).toBe(0);
+  await page.click('#phoneReminders');
+  await expect(page.locator('#phoneReminders')).toHaveText('Reminders: on');
+  await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
+  await browser.close();
+});
+
+test('phone: denied notification permission is shown, not hidden', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')], 'denied');
+  await expect(page.locator('#phoneReminders')).toHaveText(/blocked in Android settings/);
+  expect(await pending()).toEqual([]);
+  await browser.close();
+});
+
+const apkRelease = tag => ({
+  tag_name: tag,
+  assets: [{ name: `Protocol-Book-${tag.slice(1)}.apk`, browser_download_url: `https://github.com/vishwa-10147/Protocol-book/releases/download/${tag}/Protocol-Book-${tag.slice(1)}.apk` }]
+});
+
+test('phone: shows its version and makes no network call until asked', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect(page.locator('#appVersion')).toHaveText(`Protocol Book v${VERSION}`);
+  await expect(page.locator('#checkUpdates')).toBeVisible();
+  expect(page.githubCalls).toBe(0);
+  await browser.close();
+});
+
+test('phone: a newer release offers its APK, and accepting downloads it', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')], 'granted', apkRelease('v99.0.0'));
+  let message = '';
+  page.on('dialog', d => { message = d.message(); d.accept(); });
+  await page.click('#checkUpdates');
+  await expect.poll(() => page.downloads).toEqual([apkRelease('v99.0.0').assets[0].browser_download_url]);
+  expect(message).toContain('v99.0.0');
+  expect(message).toContain(`v${VERSION}`);
+  await browser.close();
+});
+
+test('phone: up to date, or GitHub unreachable, just says so', async () => {
+  let { browser, page } = await openPhone([proto(270, 'SLEEP8')], 'granted', apkRelease(`v${VERSION}`));
+  await page.click('#checkUpdates');
+  await expect(page.locator('#toast')).toHaveText(/newest version/);
+  expect(page.downloads).toEqual([]);
+  await browser.close();
+
+  ({ browser, page } = await openPhone([proto(270, 'SLEEP8')], 'granted', 503));
+  await page.click('#checkUpdates');
+  await expect(page.locator('#toast')).toHaveText(/Update check failed/);
+  await expect(page.locator('#checkUpdates')).toHaveText('Check for updates');
+  await expect(page.locator('#checkUpdates')).toBeEnabled();
+  await browser.close();
+});
+
+test('phone: each notification has OK, Hold and Cancel buttons', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
+  expect((await pending()).every(n => n.actionTypeId === 'PROTOCOL')).toBe(true);
+  const types = await page.evaluate(() => window.__actionTypes);
+  expect(types[0].actions.map(a => a.title)).toEqual(['OK', 'Hold 5 min', 'Cancel']);
+  await browser.close();
+});
+
+test('phone: OK marks the protocol done for that day and stops its alert', async () => {
+  const { browser, page, pending, tap } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect.poll(async () => (await pending()).map(n => n.id)).toContain(27001);
+  await tap('ok', 27001);                                   // tomorrow's alert
+  await expect.poll(async () => (await pending()).map(n => n.id)).not.toContain(27001);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved[0].log).toContain(todayKey(new Date(Date.now() + 86400000)));
+  await browser.close();
+});
+
+test('phone: Hold reminds again 5 minutes later, once; Cancel leaves it incomplete', async () => {
+  const day = todayKey();
+  const { browser, page, pending, tap } = await openPhone([proto(270, 'SLEEP8', { log: [] })]);
+  await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
+  const first = (await pending())[0].id;
+  const before = Date.now();
+  await tap('hold', first);
+  await expect.poll(async () => (await pending()).filter(n => n.id === 27099).length).toBe(1);
+  const snooze = (await pending()).find(n => n.id === 27099);
+  const mins = (Date.parse(snooze.at) - before) / 60000;
+  expect(mins).toBeGreaterThan(4.9);
+  expect(mins).toBeLessThan(5.2);
+  await expect(page.locator('#toast')).toHaveText(/reminding you again at/);
+
+  await tap('hold', 27099);                                 // holding again replaces it, never stacks
+  await expect.poll(async () => (await pending()).filter(n => n.id === 27099).length).toBe(1);
+
+  // Cancel after it was ticked: back to not done for that day, and no alert left for it.
+  const box = page.locator('.today-item[data-id="270"] input[type=checkbox]');
+  if (snooze.extra.day === day) {                            // skip the tick if the hold crossed midnight
+    await box.check();
+    await expect.poll(async () => (await pending()).map(n => n.id)).not.toContain(27099);
+  }
+  await page.evaluate(n => window.__onAction({ actionId: 'cancel', notification: n }), snooze);
+  await expect(page.locator('#toast')).toHaveText(/left incomplete/);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved[0].log).not.toContain(snooze.extra.day);
+  if (snooze.extra.day === day) await expect(box).not.toBeChecked();
+  expect((await pending()).map(n => n.id)).not.toContain(27099);
+  await browser.close();
+});
+
+test('phone: the bell turns a single protocol notification off and on', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8'), proto(101, 'WALK', { remind: '23:58' })]);
+  await expect.poll(async () => (await pending()).some(n => n.extra.pid === 101)).toBe(true);
+  const bell = page.locator('.today-item[data-id="101"] button.bell');
+  await expect(bell).toHaveAttribute('aria-pressed', 'true');
+  await bell.click();
+  await expect(bell).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await pending()).some(n => n.extra.pid === 101)).toBe(false);
+  expect((await pending()).some(n => n.extra.pid === 270)).toBe(true);   // the other one is untouched
+
+  await page.reload();                                       // the choice is kept on the phone
+  await expect(page.locator('.today-item[data-id="101"] button.bell')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('.today-item[data-id="101"] button.bell').click();
+  await expect.poll(async () => (await pending()).some(n => n.extra.pid === 101)).toBe(true);
+  await browser.close();
+});
+
+test('phone: buttons are registered before the first notification is scheduled', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
+  const calls = await page.evaluate(() => window.__calls);
+  expect(calls[0]).toBe('register');
+  expect(calls).toContain('schedule');
+  await browser.close();
+});
+
+test('phone: the battery tip shows once, when reminders first start', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect(page.locator('#toast')).toHaveText(/Unrestricted/);
+  await page.reload();
+  await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.locator('#toast')).not.toHaveText(/Unrestricted/);
+  await browser.close();
+});
+
+test('phone: no battery tip when notifications are not allowed', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')], 'denied');
+  await expect(page.locator('#phoneReminders')).toHaveText(/blocked/);
+  await expect(page.locator('#toast')).not.toHaveText(/Unrestricted/);
+  await browser.close();
+});
+
+const mirror = page => page.evaluate(() => localStorage.getItem('__prefs.protocolBook.v1'));
+const mainCopy = page => page.evaluate(() => localStorage.getItem('protocolBook.v1'));
+
+test('phone data: every save is mirrored, and an existing book gets its mirror on first open', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect(page.locator('.today-item[data-id="270"]')).toBeVisible();
+  await expect.poll(() => mirror(page)).toBe(await mainCopy(page));      // first open: mirror created
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  await expect.poll(() => mirror(page)).toContain(todayKey());
+  expect(await mirror(page)).toBe(await mainCopy(page));
+  await browser.close();
+});
+
+test('phone data: if the main copy is wiped, the book comes back from the mirror', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8'), proto(101, 'WALK')]);
+  await expect.poll(() => mirror(page)).not.toBeNull();
+  await page.evaluate(() => localStorage.removeItem('protocolBook.v1'));  // what a WebView data reset does
+  await page.reload();
+  await expect(page.locator('.today-item')).toHaveCount(2);
+  await expect(page.locator('#toast')).toHaveText(/restored from the backup copy/);
+  expect(JSON.parse(await mainCopy(page)).map(p => p.id).sort()).toEqual([101, 270]);
+  await browser.close();
+});
+
+test('phone data: deleting every protocol on purpose is not undone by the mirror', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect.poll(() => mirror(page)).not.toBeNull();
+  await page.evaluate(() => localStorage.setItem('protocolBook.v1', '[]'));
+  await page.reload();
+  await expect(page.locator('.today-item')).toHaveCount(0);
+  await expect.poll(() => mirror(page)).toBe('[]');
+  await browser.close();
+});

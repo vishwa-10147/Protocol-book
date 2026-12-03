@@ -1,8 +1,8 @@
-name: Build desktop apps
+name: Build apps
 
 # Tests and builds the Windows, macOS and Linux apps from the same code.
 #   Every push and pull request : unit tests + end-to-end tests of the real app on all three systems
-#   Run manually                : Actions tab > Build desktop apps > Run workflow (files appear as artifacts)
+#   Run manually                : Actions tab > Build apps > Run workflow (files appear as artifacts)
 #   Publish                     : push a tag that matches package.json, e.g.  git tag v1.1.0 && git push origin v1.1.0
 #                                 (files are attached to a GitHub Release, and installed apps can update from it)
 #
@@ -50,6 +50,9 @@ jobs:
 
       # Ubuntu 24.04 blocks the unprivileged user namespaces Chromium's sandbox needs.
       # Re-allow them for this runner rather than turning the sandbox off.
+      # e2e/android.spec.js runs the page in Chromium at phone size.
+      - name: Install Chromium for the phone tests
+        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - name: Allow Chromium's sandbox (Linux)
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -114,9 +117,57 @@ jobs:
             dist/latest*.yml
           if-no-files-found: error
 
+  android:
+    name: Build (Android)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run android:sync
+      # The runner image ships the Android SDK and JDK 21, which Capacitor 8 needs.
+      # With the signing key (repository secrets) it builds the signed release APK that phones can
+      # update to. Without it, a debug APK for testing; a release tag without the key stops here.
+      - name: Build APK
+        working-directory: android
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: protocolbook
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          V=$(node -p "require('../package.json').version")
+          mkdir -p ../apk-out
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "../apk-out/Protocol-Book-$V.apk"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "The ANDROID_KEYSTORE_BASE64 secret is missing, so this release could not update installed phones. See README, 'Android signing key'."
+            exit 1
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../apk-out/Protocol-Book-$V-debug.apk"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: protocol-book-android
+          path: apk-out/*.apk
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -129,7 +180,7 @@ jobs:
       - name: List files and checksums
         run: |
           ls -la release-files
-          (cd release-files && sha256sum *.exe *.dmg *.AppImage > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd release-files && sha256sum *.exe *.dmg *.AppImage *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: release-files/*

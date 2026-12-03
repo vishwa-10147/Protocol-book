@@ -1,0 +1,12 @@
+{
+  "appId": "com.protocolbook.app",
+  "appName": "Protocol Book",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost"
+  },
+  "plugins": {
+    "SystemBars": { "insetsHandling": "native" }
+  }
+}

@@ -7,3 +7,7 @@ backups/
 playwright-report/
 test-results/
 __pycache__/
+www/
+*.jks
+*.keystore
+.idea/
