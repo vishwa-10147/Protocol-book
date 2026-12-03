@@ -192,17 +192,58 @@ On Linux, run the end-to-end tests under `xvfb-run -a` if there is no display.
 
 Windows apps are built on Windows, macOS apps on a Mac, and Linux apps on Linux. GitHub Actions runs every test on all three systems for each push and pull request, then builds all three apps.
 
+### Android
+
+The `android/` folder is a [Capacitor](https://capacitorjs.com) wrapper around the same page, for Android 7.0 and newer.
+
+**Your data stays on the phone.** The book, the per-protocol notification switches and any held reminders are stored only in the app's own storage on the phone. Android cloud backup is turned off for the app, and the only network call is the update check, made when you tap **Check for updates**. Use Export JSON to keep a copy elsewhere. The tray, the File menu and dated backups are desktop-only.
+
+**Updates keep your book.** Installing a new version over the old one keeps every protocol, as long as both are signed with the same key. The app also keeps a second copy of the book in Android's Preferences and restores from it if the page's own storage is ever wiped. Its internal address (`https://localhost`) is pinned in `capacitor.config.json`; never change it or the `appId`, or the app would open with an empty book. Builds from your own computer and builds from GitHub are signed with different keys, so Android refuses to install one over the other: export your book first if you switch, because switching means uninstalling. If you uninstall, Android offers to keep the app's data; tick that box.
+
+**Notifications.** Set a protocol's time in **Daily reminder** (add or edit it). You get exactly one notification per protocol per day at that time, and none on days it is already ticked. Nothing else is sent: no random or repeat alerts. Each notification has three buttons:
+
+| Button | What it does |
+|---|---|
+| **OK** | Marks the protocol done for that day |
+| **Hold 5 min** | Reminds you once more in 5 minutes (holding again moves it, it never stacks) |
+| **Cancel** | Leaves the protocol not done for that day, and drops any held reminder |
+
+Tap the 🔔 time on a protocol in **Today** to turn its notification off (🔕) or back on. **Reminders: on/off** at the bottom of the page switches them all. Alerts are planned 14 days ahead and refreshed each time you open the app. The first one asks for notification permission. On OnePlus, Xiaomi, Samsung and other phones with aggressive battery saving, set Battery to **Unrestricted** for Protocol Book (Settings > Apps > Protocol Book > Battery), or alerts can arrive late.
+
+**Updates.** Tap **Check for updates** at the bottom of the page. If GitHub has a newer release, the app offers to download its APK; open the file and tap **Install**. Your book is kept.
+
+**Getting the app**
+- **From a release:** download `Protocol-Book-<version>.apk` from [Releases](https://github.com/vishwa-10147/Protocol-book/releases) on your phone and install it (allow installs from unknown sources once).
+- **Test build of the latest commit:** Actions > Build apps > the latest run > Artifacts > `protocol-book-android`.
+- **Build it yourself:** install [Android Studio](https://developer.android.com/studio), run `npm run android:sync` then `npm run android:open`, and press Run for an emulator or a USB-connected phone. Run `android:sync` again after changing `index.html`, `style.css` or `app.js`.
+
+`e2e/android.spec.js` tests the phone page in Chromium at phone size, with stand-ins for the notification plugin and the GitHub API.
+
+### Android signing key (once)
+
+Android installs an update over the old app only when both are signed with the same key, so releases are signed with one key stored as GitHub secrets. Make it once, on your own computer, and keep `protocol-book-release.jks` and its password safe and private (if you lose them, phones can't update and must uninstall, which deletes their book):
+
+```powershell
+keytool -genkeypair -v -keystore protocol-book-release.jks -alias protocolbook -keyalg RSA -keysize 4096 -validity 10000
+gh secret set ANDROID_KEYSTORE_BASE64 --body ([Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\protocol-book-release.jks")))
+gh secret set ANDROID_KEYSTORE_PASSWORD
+```
+
+`keytool` asks for a password; `gh secret set ANDROID_KEYSTORE_PASSWORD` asks for the same one. Keep the `.jks` file out of this folder or anywhere it could be committed. Without the key, pushes still build a test APK, but a release stops with a message.
+
 ### Publishing a release
 
-1. Set the new version in `package.json`, for example `1.2.0`.
-2. Commit, then tag and push:
+1. Set the new version in `package.json`, for example `1.3.0`. It must be higher than the last release; the phone app compares them.
+2. Commit and push, then tag and push the tag:
 
    ```bash
-   git tag v1.2.0
-   git push origin v1.2.0
+   git commit -am "Release 1.3.0"
+   git push origin main
+   git tag v1.3.0
+   git push origin v1.3.0
    ```
 
-3. GitHub tests and builds all three apps, then attaches them, their update files (`latest*.yml`, `.blockmap`) and `SHA256SUMS.txt` to a new [Release](https://github.com/vishwa-10147/Protocol-book/releases). The build stops early if the tag and `package.json` disagree.
+3. GitHub tests and builds all four apps, then attaches them, their update files (`latest*.yml`, `.blockmap`), the signed `.apk` and `SHA256SUMS.txt` to a new [Release](https://github.com/vishwa-10147/Protocol-book/releases). Installed desktop and phone apps find it from there. The build stops early if the tag and `package.json` disagree.
 
 On Windows PowerShell, if `npm` is blocked by the execution policy, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first, or use `npm.cmd`.
 

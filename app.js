@@ -143,6 +143,47 @@ function streak(log, today = dayKey()) {
   return n;
 }
 
+// Phone notifications for the next `days` days: ACTIVE protocols with a reminder time, not muted,
+// not done that day, still ahead of `now`. At most one alert per protocol per day, plus one
+// "Hold" alert when the user snoozed it. Ids: protocol id * 100 + day offset; 99 is the snooze.
+// A snooze is { at, day }: it keeps its alert's day, so a Hold past midnight still counts for that day.
+// shortcut: alerts stop after `days` days if the app is never opened; a native daily job would fix that.
+const SNOOZE_SLOT = 99;
+function phoneReminders(protocols, now = new Date(), days = 14, { muted = [], snoozed = {} } = {}) {
+  const out = [];
+  const off = new Set(muted);
+  const live = (protocols || []).filter(p => p && p.status === 'ACTIVE' && TIME_RE.test(p.remind || '') && !off.has(p.id));
+  const bodyOf = p => [p.trigger, p.working].map(s => String(s || '').split('\n').map(x => x.trim()).find(Boolean)).find(Boolean) || 'Time for this protocol.';
+  const alert = (p, id, at, day) => ({
+    id, title: `${p.id} ${p.name}`, body: bodyOf(p), actionTypeId: 'PROTOCOL',
+    extra: { pid: p.id, day }, schedule: { at, allowWhileIdle: true }
+  });
+  for (const p of live) {
+    const { at: when, day } = snoozed[p.id] || {};
+    const at = new Date(when);
+    if (at > now && DAY_RE.test(day || '') && !(p.log || []).includes(day)) out.push(alert(p, p.id * 100 + SNOOZE_SLOT, at, day));
+  }
+  for (let d = 0; d < days; d++) {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
+    const day = dayKey(date);
+    for (const p of live) {
+      if ((p.log || []).includes(day)) continue;
+      const [h, m] = p.remind.split(':').map(Number);
+      const at = new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m);
+      if (at > now) out.push(alert(p, p.id * 100 + d, at, day));
+    }
+  }
+  return out.slice(0, 400);   // Android allows an app 500 pending alarms; soonest days first
+}
+
+// True when release `tag` (e.g. "v1.3.0") is a higher x.y.z than `current` ("1.2.1").
+function isNewer(tag, current) {
+  const parts = v => String(v || '').replace(/^v/, '').split('-')[0].split('.').map(n => parseInt(n, 10) || 0);
+  const a = parts(tag), b = parts(current);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  return false;
+}
+
 function daysSince(iso, now = Date.now()) {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? Infinity : Math.floor((now - t) / DAY_MS);
@@ -218,6 +259,8 @@ function startApp() {
   const FILE_NAME = 'protocol-book.json';
   const $ = id => document.getElementById(id);
   const bridge = window.bookStore || null;   // present only inside the desktop app
+  // Android app only: a second copy of the book in the app's Preferences (see restoreFromMirror).
+  const prefs = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Preferences;
   let dataPath = '';                         // full path of the data file, when known
 
   let book = [];
@@ -306,9 +349,12 @@ function startApp() {
       toast('Not saved: the book file cannot be opened right now. Fix it, then switch back to this window.');
       return;
     }
+    syncPhoneReminders();
     if (mode === 'browser') {
-      try { localStorage.setItem(LS_KEY, JSON.stringify(book)); }
+      const json = JSON.stringify(book);
+      try { localStorage.setItem(LS_KEY, json); }
       catch (err) { toast('Could not save in this browser. Use Export JSON to keep your book.'); }
+      if (prefs) prefs.set({ key: LS_KEY, value: json }).catch(err => toast(`Backup copy not saved: ${err.message}`));
       return;
     }
     const data = payload();
@@ -349,6 +395,23 @@ function startApp() {
     return j;
   }
 
+  // The page's storage is the main copy; Preferences holds a mirror. If the main copy comes back
+  // missing (a WebView data reset) the book is restored from the mirror, never the other way round.
+  async function restoreFromMirror() {
+    try {
+      const local = localStorage.getItem(LS_KEY);
+      const { value } = await prefs.get({ key: LS_KEY });
+      if (local === null && value) {
+        localStorage.setItem(LS_KEY, value);
+        toast('Book restored from the backup copy on this phone.');
+      } else if (local !== null && local !== value) {
+        await prefs.set({ key: LS_KEY, value: local });       // first run with the mirror, or it fell behind
+      }
+    } catch (err) {
+      toast(`Backup copy not checked: ${err.message}`);
+    }
+  }
+
   function loadBrowser() {
     try {
       const raw = localStorage.getItem(LS_KEY);
@@ -378,7 +441,7 @@ function startApp() {
     }
   }
   window.addEventListener('focus', () => resync());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { resync(); syncPhoneReminders(); } });
   if (bridge && bridge.onChanged) bridge.onChanged(() => resync(true));
   if (bridge && bridge.onShow) bridge.onShow(v => showView(v));
 
@@ -462,7 +525,14 @@ function startApp() {
     box.addEventListener('change', () => toggleDone(p.id, box.checked));
 
     const meta = [];
-    if (p.remind) meta.push(el('span', { class: 'chip', text: p.remind }));
+    if (p.remind && notify) {
+      const on = !mutedIds().includes(p.id);
+      meta.push(el('button', {
+        type: 'button', class: 'chip bell' + (on ? '' : ' off'), 'aria-pressed': String(on),
+        'aria-label': `Notification for ${p.name} at ${p.remind}: ${on ? 'on' : 'off'}`,
+        text: `${on ? '🔔' : '🔕'} ${p.remind}`, onclick: () => toggleMute(p.id)
+      }));
+    } else if (p.remind) meta.push(el('span', { class: 'chip', text: p.remind }));
     if (s > 0) meta.push(el('span', { class: 'chip streak', text: `${s}-day streak` }));
 
     return el('li', { class: 'today-item' + (done ? ' done' : ''), 'data-id': String(p.id) },
@@ -480,12 +550,12 @@ function startApp() {
     );
   }
 
-  function toggleDone(id, on) {
+  function toggleDone(id, on, day = today) {
     const p = book.find(x => x.id === id);
     if (!p) return;
-    const has = p.log.includes(today);
-    if (on && !has) p.log = [...p.log, today].sort().slice(-MAX_LOG);
-    if (!on && has) p.log = p.log.filter(d => d !== today);
+    const has = p.log.includes(day);
+    if (on && !has) p.log = [...p.log, day].sort().slice(-MAX_LOG);
+    if (!on && has) p.log = p.log.filter(d => d !== day);
     saveBook();
     render();
     if (on) {
@@ -530,7 +600,7 @@ function startApp() {
     if (shown.length === 0) {
       empty.hidden = false;
       empty.textContent = book.length === 0
-        ? 'The book is empty. Add your first protocol on the left.'
+        ? 'The book is empty. Add your first protocol with the New protocol form.'
         : filter === 'REVIEW' && !q ? 'Nothing is due for review.' : 'No protocols match this filter.';
     } else {
       empty.hidden = true;
@@ -943,7 +1013,18 @@ function startApp() {
 
   /* ---------- version + updates (footer) ---------- */
 
+  const RELEASES_API = 'https://api.github.com/repos/vishwa-10147/Protocol-book/releases/latest';
+  let phoneVersion = '';       // set inside the Android app, from www/version.json
+
   async function showVersion() {
+    if (window.Capacitor) {
+      try {
+        phoneVersion = (await (await fetch('version.json', { cache: 'no-store' })).json()).version;
+        $('appVersion').textContent = `Protocol Book v${phoneVersion}`;
+        $('checkUpdates').hidden = false;
+      } catch (err) { $('appVersion').textContent = 'Protocol Book'; }
+      return;
+    }
     if (!bridge || !bridge.version) {
       $('appVersion').textContent = 'Protocol Book · browser version';
       return;
@@ -953,10 +1034,132 @@ function startApp() {
       $('checkUpdates').hidden = false;
     } catch (err) { /* keep the plain name */ }
   }
+
+  // Android can't replace itself silently: find the newest release's APK and hand it to the
+  // phone's browser, which downloads it; Android then asks the user to install the update.
+  async function checkPhoneUpdate() {
+    const btn = $('checkUpdates');
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    try {
+      const r = await fetch(RELEASES_API, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+      const rel = await r.json();
+      const apk = (rel.assets || []).find(a => /\.apk$/i.test(a.name));
+      if (!isNewer(rel.tag_name, phoneVersion)) { toast(`You have the newest version (v${phoneVersion}).`); return; }
+      if (!apk || !/^https:\/\/github\.com\//.test(apk.browser_download_url)) {
+        toast(`Version ${rel.tag_name} is out, but it has no Android file yet. Try again later.`);
+        return;
+      }
+      if (confirm(`Version ${rel.tag_name} is available (you have v${phoneVersion}).\n\nDownload it now? Then open the file and tap Install. Your book is kept.`)) {
+        location.href = apk.browser_download_url;   // Capacitor opens outside links in the phone's browser
+      }
+    } catch (err) {
+      toast(`Update check failed: ${err.message}. Are you online?`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Check for updates';
+    }
+  }
+
   $('checkUpdates').addEventListener('click', () => {
+    if (window.Capacitor) { checkPhoneUpdate(); return; }
     bridge.checkForUpdates().catch(err => toast(`Update check failed: ${err.message}`));
   });
   showVersion();
+
+  /* ---------- phone reminders (Android app only) ---------- */
+
+  const notify = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications;
+  const NOTIFY_KEY = 'protocolBook.phoneReminders';      // 'off' when the user turned them off
+  const notifyOn = () => localStorage.getItem(NOTIFY_KEY) !== 'off';
+  const TIP_KEY = 'protocolBook.batteryTipShown';
+  const HOLD_MINUTES = 5;
+  // Android attaches a notification's buttons when it is scheduled, so register them first.
+  let notifyChain = !notify ? Promise.resolve() : notify.registerActionTypes({ types: [{ id: 'PROTOCOL', actions: [
+    { id: 'ok', title: 'OK' }, { id: 'hold', title: `Hold ${HOLD_MINUTES} min` }, { id: 'cancel', title: 'Cancel' }
+  ] }] }).catch(err => toast(`Notification buttons not set: ${err.message}`));
+
+  // Replaces every pending alert with a fresh plan, so ticks, edits and deletes take effect at once.
+  function syncPhoneReminders() {
+    if (!notify) return notifyChain;
+    notifyChain = notifyChain.then(async () => {
+      const { notifications } = await notify.getPending();
+      if (notifications.length) await notify.cancel({ notifications: notifications.map(n => ({ id: n.id })) });
+      const plan = notifyOn() ? phoneReminders(book, new Date(), 14, { muted: mutedIds(), snoozed: snoozes() }) : [];
+      if (!plan.length) return;
+      let perm = (await notify.checkPermissions()).display;
+      if (perm.startsWith('prompt')) perm = (await notify.requestPermissions()).display;
+      if (perm !== 'granted') { showNotifyState('blocked'); return; }
+      await notify.schedule({ notifications: plan });
+      if (!localStorage.getItem(TIP_KEY)) {
+        localStorage.setItem(TIP_KEY, '1');
+        toast('Reminders on. On OnePlus and other phones with battery saving, set Battery to "Unrestricted" for Protocol Book so they arrive on time.');
+      }
+    }).catch(err => toast(`Reminders not set: ${err.message}`));
+    return notifyChain;
+  }
+
+  function showNotifyState(state = notifyOn() ? 'on' : 'off') {
+    $('phoneReminders').textContent = {
+      on: 'Reminders: on', off: 'Reminders: off', blocked: 'Reminders: blocked in Android settings'
+    }[state];
+  }
+
+  // Phone-only settings, kept beside the book in the app's own storage on this phone.
+  const MUTED_KEY = 'protocolBook.muted';       // protocol ids whose notification is off
+  const SNOOZE_KEY = 'protocolBook.snoozed';    // { id: { at: ISO time, day } } from the Hold button
+  // shortcut: keyed by id, and a rename changes the id, so a renamed protocol's bell turns back on.
+  function stored(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (err) { return fallback; }
+  }
+  const mutedIds = () => stored(MUTED_KEY, []);
+  const snoozes = () => stored(SNOOZE_KEY, {});
+  function setSnooze(id, snooze) {
+    const all = snoozes();
+    if (snooze) all[id] = snooze; else delete all[id];
+    localStorage.setItem(SNOOZE_KEY, JSON.stringify(all));
+  }
+
+  function toggleMute(id) {
+    const ids = mutedIds();
+    const on = ids.includes(id);
+    localStorage.setItem(MUTED_KEY, JSON.stringify(on ? ids.filter(x => x !== id) : [...ids, id]));
+    render();
+    syncPhoneReminders();
+    toast(on ? 'Notification on for this protocol.' : 'Notification off for this protocol.');
+  }
+
+  // The buttons on each notification. OK = done, Hold = again in 5 minutes, Cancel = not done today.
+  async function onNotificationAction({ actionId, notification }) {
+    const { pid, day } = (notification && notification.extra) || {};
+    const p = book.find(x => x.id === pid);
+    if (!p || !DAY_RE.test(day || '')) return;
+    if (actionId === 'ok') {
+      setSnooze(pid, null);
+      toggleDone(pid, true, day);
+      toast(`${p.name} marked done.`);
+    } else if (actionId === 'hold') {
+      const at = new Date(Date.now() + HOLD_MINUTES * 60000);
+      setSnooze(pid, { at: at.toISOString(), day });      // the alert's day, even past midnight
+      await syncPhoneReminders();
+      toast(`${p.name}: reminding you again at ${pad(at.getHours())}:${pad(at.getMinutes())}.`);
+    } else if (actionId === 'cancel') {
+      setSnooze(pid, null);
+      toggleDone(pid, false, day);
+      toast(`${p.name} left incomplete for ${day === today ? 'today' : day}.`);
+    }
+  }
+
+  if (notify) {
+    $('phoneReminders').hidden = false;
+    showNotifyState();
+    $('phoneReminders').addEventListener('click', async () => {
+      localStorage.setItem(NOTIFY_KEY, notifyOn() ? 'off' : 'on');
+      showNotifyState();
+      await syncPhoneReminders();
+    });
+  }
 
   /* ---------- start ---------- */
 
@@ -982,6 +1185,9 @@ function startApp() {
         showView('book');
         return;
       }
+    } else if (window.Capacitor) {
+      reason = 'Saved on this phone. Use Export JSON to keep a copy elsewhere.';
+      if (prefs) await restoreFromMirror();
     } else if (location.protocol === 'file:') {
       reason = 'Opened as a plain file, so saving in this browser only. Run start.bat or start.sh to save to protocol-book.json.';
     } else {
@@ -1004,15 +1210,20 @@ function startApp() {
       setSync('browser', reason);
     }
     showView(book.some(p => p.status === 'ACTIVE') ? 'today' : 'book');
+    syncPhoneReminders();
   }
 
-  init();
+  const ready = init();
+  if (notify) {
+    // A button tapped while the app was closed opens it; act once the book is loaded.
+    notify.addListener('localNotificationActionPerformed', e => ready.then(() => onNotificationAction(e)));
+  }
 }
 
 if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, reviewDue, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }

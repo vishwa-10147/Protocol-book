@@ -56,4 +56,78 @@ test('cleanList drops duplicates by id and by name', () => {
   assert.strictEqual(dropped, 2);
 });
 
+test('phone reminders: only active, timed, not done, and still ahead', () => {
+  const now = new Date(2026, 10, 29, 8, 0);
+  const p = (id, remind, extra = {}) => ({ id, name: 'P' + id, status: 'ACTIVE', remind, log: [], working: 'Do it', ...extra });
+  const plan = L.phoneReminders([
+    p(101, '09:00'),
+    p(102, '07:00'),                                   // already passed today
+    p(103, '09:00', { status: 'IDLE' }),
+    p(104, '09:00', { log: ['2026-11-29'] }),          // done today
+    p(105, '')
+  ], now, 2);
+  assert.deepStrictEqual(plan.map(n => n.id), [10100, 10101, 10201, 10401]);
+  assert.strictEqual(plan[0].schedule.at.getTime(), new Date(2026, 10, 29, 9, 0).getTime());
+  assert.strictEqual(plan[1].schedule.at.getTime(), new Date(2026, 10, 30, 9, 0).getTime());
+  assert.strictEqual(plan[0].title, '101 P101');
+  assert.strictEqual(plan[0].body, 'Do it');
+  assert.strictEqual(plan[0].schedule.allowWhileIdle, true);
+});
+
+test('phone reminders cross month ends and stay under the Android alarm limit', () => {
+  const plan = L.phoneReminders([{ id: 200, name: 'X', status: 'ACTIVE', remind: '00:30', log: [], trigger: '\nWake up' }],
+    new Date(2026, 11, 31, 12, 0), 2);
+  assert.strictEqual(plan.length, 1);
+  assert.strictEqual(plan[0].schedule.at.getTime(), new Date(2027, 0, 1, 0, 30).getTime());
+  assert.strictEqual(plan[0].body, 'Wake up');
+  const many = Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, name: 'N' + i, status: 'ACTIVE', remind: '23:00', log: [] }));
+  assert.strictEqual(L.phoneReminders(many, new Date(2026, 0, 1, 0, 0), 14).length, 400);
+});
+
+test('phone reminders skip muted protocols and carry the OK/Hold/Cancel buttons', () => {
+  const now = new Date(2026, 10, 29, 8, 0);
+  const p = (id, remind) => ({ id, name: 'P' + id, status: 'ACTIVE', remind, log: [], working: 'Do it' });
+  const plan = L.phoneReminders([p(101, '09:00'), p(102, '09:00')], now, 1, { muted: [102] });
+  assert.deepStrictEqual(plan.map(n => n.id), [10100]);
+  assert.strictEqual(plan[0].actionTypeId, 'PROTOCOL');
+  assert.deepStrictEqual(plan[0].extra, { pid: 101, day: '2026-11-29' });
+});
+
+test('Hold adds one snoozed alert, only while it is ahead and the day is not done', () => {
+  const now = new Date(2026, 10, 29, 9, 2);
+  const p = { id: 101, name: 'P101', status: 'ACTIVE', remind: '09:00', log: [] };
+  const later = { at: new Date(2026, 10, 29, 9, 5).toISOString(), day: '2026-11-29' };
+  const plan = L.phoneReminders([p], now, 1, { snoozed: { 101: later } });
+  assert.deepStrictEqual(plan.map(n => n.id), [10199], "today's 09:00 has passed; only the snooze is left");
+  assert.strictEqual(plan[0].schedule.at.toISOString(), later.at);
+  const past = { at: new Date(2026, 10, 29, 9, 0).toISOString(), day: '2026-11-29' };
+  assert.deepStrictEqual(L.phoneReminders([p], now, 1, { snoozed: { 101: past } }), [], 'past snooze');
+  assert.deepStrictEqual(L.phoneReminders([{ ...p, log: ['2026-11-29'] }], now, 1, { snoozed: { 101: later } }), [], 'done today');
+  assert.deepStrictEqual(L.phoneReminders([p], now, 1, { snoozed: { 101: later }, muted: [101] }), [], 'muted');
+  assert.deepStrictEqual(L.phoneReminders([p], now, 1, { snoozed: { 101: 'garbage' } }), [], 'bad snooze value');
+  assert.deepStrictEqual(L.phoneReminders([p], now, 1, { snoozed: { 101: { at: later.at } } }), [], 'snooze without a day');
+});
+
+test('a Hold that runs past midnight still belongs to the day before', () => {
+  const p = { id: 101, name: 'P101', status: 'ACTIVE', remind: '23:58', log: [] };
+  const now = new Date(2026, 10, 29, 23, 59);
+  const snooze = { at: new Date(2026, 10, 30, 0, 3).toISOString(), day: '2026-11-29' };
+  const plan = L.phoneReminders([p], now, 2, { snoozed: { 101: snooze } });
+  const held = plan.find(n => n.id === 10199);
+  assert.strictEqual(held.extra.day, '2026-11-29', 'OK on it marks the 29th, not the 30th');
+  assert.ok(plan.some(n => n.id === 10101 && n.extra.day === '2026-11-30'), "the 30th's own 23:58 alert stays");
+  // Once the 29th is done, the held alert goes, and the 30th is untouched.
+  const after = L.phoneReminders([{ ...p, log: ['2026-11-29'] }], now, 2, { snoozed: { 101: snooze } });
+  assert.deepStrictEqual(after.map(n => n.id), [10101]);
+});
+
+test('isNewer compares release tags with the installed version', () => {
+  assert.strictEqual(L.isNewer('v1.3.0', '1.2.1'), true);
+  assert.strictEqual(L.isNewer('v1.10.0', '1.9.9'), true, 'numbers, not text');
+  assert.strictEqual(L.isNewer('v1.2.1', '1.2.1'), false);
+  assert.strictEqual(L.isNewer('v1.2.0', '1.2.1'), false);
+  assert.strictEqual(L.isNewer('v2.0.0-beta', '1.9.0'), true);
+  assert.strictEqual(L.isNewer('', '1.0.0'), false);
+});
+
 console.log(`\n${passed} tests passed`);

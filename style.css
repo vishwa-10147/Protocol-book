@@ -1,54 +1,35 @@
-/* Protocol Book — ledger-style registry.
-   The memorable element is the id spine: each entry is indexed by its
-   three-digit hashed number, tinted by status. */
+/* Protocol Book: heads-up display.
+   Deep-space panels framed by glowing corner brackets; each protocol's three-digit id
+   glows like a targeting readout. One motion: a scan line draws across the header on open. */
 
 :root {
-  --ink: #17212f;
-  --ink-soft: #526072;
-  --paper: #eef1f5;
-  --card: #ffffff;
-  --line: #d5dce5;
-  --accent: #2446e8;
-  --accent-ink: #ffffff;
-  --danger: #b4281f;
+  --ink: #d8f3ff;
+  --ink-soft: #7fa3bd;
+  --paper: #050b14;
+  --card: #0a1626;
+  --line: #12304a;
+  --accent: #5fe3ff;
+  --accent-ink: #03121c;
+  --danger: #ff5a6b;
+  --glow: 0 0 12px rgba(95, 227, 255, 0.45);
 
-  --active: #0b8f6a;
-  --idle: #b7791f;
-  --off: #6b7684;
+  --active: #3dffb0;
+  --idle: #ffb547;
+  --off: #6f8499;
 
-  --active-tint: #e3f5ee;
-  --idle-tint: #fbf0dc;
-  --off-tint: #e9ecf0;
+  --active-tint: #0b2a24;
+  --idle-tint: #2a1f0b;
+  --off-tint: #0f1c2b;
 
-  --radius: 6px;
-  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --radius: 2px;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", "Roboto Mono", Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #e6ebf2;
-    --ink-soft: #9aa7b8;
-    --paper: #0f151e;
-    --card: #17202c;
-    --line: #2b3646;
-    --accent: #7c93ff;
-    --accent-ink: #0f151e;
-    --danger: #ff8b82;
-
-    --active: #3ecf9d;
-    --idle: #e9b04f;
-    --off: #93a0b1;
-
-    --active-tint: #123127;
-    --idle-tint: #33290f;
-    --off-tint: #222c39;
-  }
+  --display: Bahnschrift, "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", sans-serif;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { color-scheme: light dark; }
+html { color-scheme: dark; }
 
 body {
   margin: 0;
@@ -262,6 +243,8 @@ body.blocked .panel, body.blocked .tools, body.blocked .top-actions { opacity: 0
   white-space: nowrap;
 }
 .chip.streak { background: var(--idle-tint); border-color: transparent; color: var(--idle); }
+button.chip.bell { cursor: pointer; min-height: 32px; padding: 4px 10px; font: inherit; font-family: var(--mono); font-size: 0.78rem; font-weight: 650; }
+button.chip.bell.off { opacity: 0.6; text-decoration: line-through; }
 
 @media (max-width: 520px) {
   .today-item { grid-template-columns: auto minmax(0, 1fr); }
@@ -653,4 +636,120 @@ dialog strong { color: var(--ink); font-family: var(--mono); }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
+}
+
+/* ================= HUD layer ================= */
+
+body {
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(95, 227, 255, 0.10), transparent 70%),
+    linear-gradient(rgba(95, 227, 255, 0.035) 1px, transparent 1px) 0 0 / 100% 32px,
+    linear-gradient(90deg, rgba(95, 227, 255, 0.035) 1px, transparent 1px) 0 0 / 32px 100%,
+    var(--paper);
+  background-attachment: fixed;
+}
+
+h1, h2, .today-name, .entry-name, .tab {
+  font-family: var(--display);
+  font-stretch: condensed;
+}
+.top h1 { font-size: 2rem; font-weight: 600; letter-spacing: 0.06em; color: var(--accent); text-shadow: var(--glow); }
+h2 { letter-spacing: 0.04em; font-weight: 600; }
+
+/* Header and tabs: translucent glass over the grid, the scan line on open. */
+.top, .tabs { background: rgba(10, 22, 38, 0.82); border-color: var(--line); }
+.top { position: relative; overflow: hidden; }
+.top::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  box-shadow: var(--glow);
+  animation: hud-scan 1.4s ease-out both;
+}
+@keyframes hud-scan { from { transform: scaleX(0); opacity: 1; } to { transform: scaleX(1); opacity: 0.6; } }
+
+.tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); text-shadow: var(--glow); }
+
+/* The memorable element: corner brackets instead of boxes. --c is the bracket colour. */
+.panel, .entry, .today-item, .empty, dialog, .review-row {
+  --c: var(--accent);
+  --b: 14px;
+  border: 1px solid rgba(95, 227, 255, 0.10);
+  border-radius: var(--radius);
+  background:
+    linear-gradient(var(--c), var(--c)) top left / var(--b) 2px,
+    linear-gradient(var(--c), var(--c)) top left / 2px var(--b),
+    linear-gradient(var(--c), var(--c)) top right / var(--b) 2px,
+    linear-gradient(var(--c), var(--c)) top right / 2px var(--b),
+    linear-gradient(var(--c), var(--c)) bottom left / var(--b) 2px,
+    linear-gradient(var(--c), var(--c)) bottom left / 2px var(--b),
+    linear-gradient(var(--c), var(--c)) bottom right / var(--b) 2px,
+    linear-gradient(var(--c), var(--c)) bottom right / 2px var(--b),
+    rgba(10, 22, 38, 0.88);
+  background-repeat: no-repeat;
+}
+.today-item { border-left: 1px solid rgba(95, 227, 255, 0.10); --c: var(--active); }
+.today-item.done { --c: var(--off); background-color: var(--active-tint); }
+.entry[data-status="IDLE"] { --c: var(--idle); }
+.entry[data-status="DEACTIVATED"] { --c: var(--off); }
+.review-row { --c: var(--idle); }
+.empty { --c: var(--line); }
+
+/* Ids glow like a readout in their status colour. */
+.spine { background: transparent; border-right-color: var(--line); }
+.entry[data-status="ACTIVE"] .spine, .entry[data-status="IDLE"] .spine { background: transparent; }
+.entry-id, .today-id { text-shadow: 0 0 10px currentColor; }
+.today-id { color: var(--active); }
+
+/* Controls: outlined, light up on hover and focus. */
+.btn, input, textarea, select, .suggestion {
+  border-radius: var(--radius);
+}
+.btn { background: transparent; border-color: rgba(95, 227, 255, 0.35); color: var(--accent); }
+.btn:hover { border-color: var(--accent); box-shadow: var(--glow); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); box-shadow: var(--glow); }
+.btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.btn.danger:hover { box-shadow: 0 0 12px rgba(255, 90, 107, 0.45); }
+input:focus, textarea:focus, select:focus { border-color: var(--accent); box-shadow: var(--glow); outline: none; }
+:focus-visible { outline-color: var(--accent); box-shadow: var(--glow); }
+
+.today-bar, .today-bar::-webkit-progress-bar { background: var(--line); border-radius: 0; height: 4px; }
+.today-bar::-webkit-progress-value { background: var(--active); border-radius: 0; box-shadow: 0 0 10px var(--active); }
+.today-bar::-moz-progress-bar { background: var(--active); border-radius: 0; }
+.done-box {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  background: transparent;
+  border: 2px solid var(--active);
+  border-radius: var(--radius);
+}
+.done-box:checked { background: var(--active); box-shadow: 0 0 10px var(--active); }
+.done-box:checked::before {
+  content: "";
+  width: 12px;
+  height: 7px;
+  border: solid var(--accent-ink);
+  border-width: 0 0 3px 3px;
+  transform: translateY(-2px) rotate(-45deg);
+}
+
+.chip { background: transparent; border-color: var(--line); border-radius: var(--radius); }
+.chip.streak { background: var(--idle-tint); color: var(--idle); }
+button.chip.bell { color: var(--accent); border-color: rgba(95, 227, 255, 0.35); }
+
+.sync[data-state="saved"]::before { box-shadow: 0 0 8px var(--active); }
+.sync[data-state="browser"]::before, .sync[data-state="saving"]::before { box-shadow: 0 0 8px var(--idle); }
+
+dialog::backdrop { background: rgba(2, 6, 12, 0.75); backdrop-filter: blur(2px); }
+
+.toast { background: var(--card); color: var(--ink); border: 1px solid var(--accent); box-shadow: var(--glow); }
+.toast-action { color: var(--accent); }
+
+.foot { border-top-color: var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .top::after { animation: none; transform: none; }
 }
