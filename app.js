@@ -310,17 +310,46 @@ function startApp() {
   function keyOf(list) { return JSON.stringify([...list].sort((a, b) => a.id - b.id)); }
   function isDone(p) { return p.log.includes(today); }
 
+  // Types `text` into `node` letter by letter (the animation is in style.css, .typed .ch).
+  // The full text is in the DOM at once, so screen readers and tests read it whole.
+  const TYPE_MS = 22;
+  function typeIn(node, text) {
+    node.classList.add('typed');
+    node.replaceChildren(...[...text].map((c, i) => {
+      const ch = el('span', { class: 'ch', text: c });
+      ch.style.setProperty('--i', i);          // CSSOM, allowed by the page's style-src policy
+      return ch;
+    }));
+    return node;
+  }
+
+  let greeted = false;
+  // The line under the title: types itself on open, then stays current without retyping.
+  function greet() {
+    const h = new Date().getHours();
+    const hello = h < 5 ? 'Working late.' : h < 12 ? 'Good morning.' : h < 17 ? 'Good afternoon.' : 'Good evening.';
+    const active = book.filter(p => p.status === 'ACTIVE');
+    const done = active.filter(isDone).length;
+    const line = !active.length ? `${hello} No protocols online yet. Add your first one below.`
+      : done === active.length ? `${hello} All ${active.length} protocols complete today.`
+      : `${hello} ${done} of ${active.length} protocols complete today.`;
+    const node = $('greeting');
+    if (node.textContent === line) return;
+    if (greeted) { node.classList.remove('typed'); node.textContent = line; } else typeIn(node, line);
+    greeted = true;
+  }
+
   let toastTimer;
   function toast(msg, action) {
     const t = $('toast');
-    t.replaceChildren(el('span', { text: msg }));
+    t.replaceChildren(typeIn(el('span'), msg));
     if (action) {
       t.append(el('button', { type: 'button', class: 'toast-action', text: action.label, onclick: () => { hideToast(); action.run(); } }));
     }
     t.classList.toggle('has-action', !!action);
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, action ? 8000 : 3200);
+    toastTimer = setTimeout(hideToast, (action ? 8000 : 3200) + msg.length * TYPE_MS);   // time to read after typing
   }
   function hideToast() { $('toast').classList.remove('show', 'has-action'); }
 
@@ -480,6 +509,7 @@ function startApp() {
     const active = book.filter(p => p.status === 'ACTIVE');
     const done = active.filter(isDone).length;
     $('todayBadge').textContent = active.length ? `${done}/${active.length}` : '';
+    greet();
     if (view === 'today') renderToday(); else renderBook();
   }
 
@@ -992,7 +1022,7 @@ function startApp() {
       const incoming = Array.isArray(data) ? data : data && data.protocols;
       if (!Array.isArray(incoming)) throw new Error('shape');
       if (data && Number.isInteger(data.version) && data.version > SCHEMA_VERSION) {
-        toast('That file was made by a newer version of Protocol Book. Update the app first.');
+        toast('That file was made by a newer version of ARC. Update the app first.');
         return;
       }
 
@@ -1007,7 +1037,7 @@ function startApp() {
       render();
       toast(`Imported ${added}, skipped ${incoming.length - added}.`);
     } catch (err) {
-      toast('That file is not a valid Protocol Book JSON.');
+      toast('That file is not a valid ARC backup (JSON).');
     }
   });
 
@@ -1020,17 +1050,17 @@ function startApp() {
     if (window.Capacitor) {
       try {
         phoneVersion = (await (await fetch('version.json', { cache: 'no-store' })).json()).version;
-        $('appVersion').textContent = `Protocol Book v${phoneVersion}`;
+        $('appVersion').textContent = `ARC v${phoneVersion}`;
         $('checkUpdates').hidden = false;
-      } catch (err) { $('appVersion').textContent = 'Protocol Book'; }
+      } catch (err) { $('appVersion').textContent = 'ARC'; }
       return;
     }
     if (!bridge || !bridge.version) {
-      $('appVersion').textContent = 'Protocol Book · browser version';
+      $('appVersion').textContent = 'ARC · browser version';
       return;
     }
     try {
-      $('appVersion').textContent = `Protocol Book v${await bridge.version()}`;
+      $('appVersion').textContent = `ARC v${await bridge.version()}`;
       $('checkUpdates').hidden = false;
     } catch (err) { /* keep the plain name */ }
   }
@@ -1094,7 +1124,7 @@ function startApp() {
       await notify.schedule({ notifications: plan });
       if (!localStorage.getItem(TIP_KEY)) {
         localStorage.setItem(TIP_KEY, '1');
-        toast('Reminders on. On OnePlus and other phones with battery saving, set Battery to "Unrestricted" for Protocol Book so they arrive on time.');
+        toast('Reminders on. On OnePlus and other phones with battery saving, set Battery to "Unrestricted" for ARC so they arrive on time.');
       }
     }).catch(err => toast(`Reminders not set: ${err.message}`));
     return notifyChain;

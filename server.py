@@ -28,6 +28,7 @@ STATIC = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/arc-reactor.svg": ("arc-reactor.svg", "image/svg+xml"),
 }
 SNAP_DIR = ROOT / "backups"
 

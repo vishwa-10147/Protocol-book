@@ -10,7 +10,7 @@ const { buildWww } = require('../scripts/android-sync');
 const WWW = buildWww();
 const ORIGIN = 'https://app.test';
 const VERSION = require('../package.json').version;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
 function todayKey(d = new Date()) {
   const p = n => String(n).padStart(2, '0');
@@ -132,7 +132,7 @@ const apkRelease = tag => ({
 
 test('phone: shows its version and makes no network call until asked', async () => {
   const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
-  await expect(page.locator('#appVersion')).toHaveText(`Protocol Book v${VERSION}`);
+  await expect(page.locator('#appVersion')).toHaveText(`ARC v${VERSION}`);
   await expect(page.locator('#checkUpdates')).toBeVisible();
   expect(page.githubCalls).toBe(0);
   await browser.close();
@@ -289,5 +289,47 @@ test('phone data: deleting every protocol on purpose is not undone by the mirror
   await page.reload();
   await expect(page.locator('.today-item')).toHaveCount(0);
   await expect.poll(() => mirror(page)).toBe('[]');
+  await browser.close();
+});
+
+test('voice: the greeting types itself and reports today\'s progress', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8'), proto(101, 'WALK', { log: [todayKey()] })]);
+  const g = page.locator('#greeting');
+  await expect(g).toHaveText(/^(Working late|Good (morning|afternoon|evening))\. 1 of 2 protocols complete today\.$/);
+  await expect(g).toHaveClass(/typed/);
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  await expect(g).toHaveText(/All 2 protocols complete today\.$/);           // stays current
+  await expect(g).not.toHaveClass(/typed/);                                  // without retyping
+  await browser.close();
+});
+
+test('voice: messages type out but are complete for screen readers at once', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  const msg = page.locator('#toast .typed');
+  await expect(msg).toHaveText('Every active protocol is done today.');
+  expect(await msg.locator('.ch').count()).toBe('Every active protocol is done today.'.length);
+  await browser.close();
+});
+
+test('voice: with reduced motion, text appears without animation', async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  await page.route(`${ORIGIN}/**`, route => {
+    const file = path.join(WWW, new URL(route.request().url()).pathname.slice(1) || 'index.html');
+    if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    route.fulfill({ body: fs.readFileSync(file), contentType: TYPES[path.extname(file)] });
+  });
+  await page.goto(`${ORIGIN}/index.html`);
+  const anim = await page.locator('#greeting .ch').first().evaluate(e => getComputedStyle(e).animationName);
+  expect(anim).toBe('none');
+  await browser.close();
+});
+
+test('phone: the animated reactor loads beside the title', async () => {
+  const { browser, page } = await openPhone([]);
+  const img = page.locator('h1 img.reactor');
+  await expect(img).toBeVisible();
+  await expect.poll(() => img.evaluate(i => i.complete && i.naturalWidth > 0)).toBe(true);
   await browser.close();
 });

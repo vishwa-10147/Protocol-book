@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'">
-<title>Protocol Book</title>
+<title>ARC</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="top">
   <div class="top-title">
-    <h1>Protocol Book</h1>
-    <p>Every protocol gets a three-digit id, hashed from its name.</p>
+    <h1 title="Automated Routine Commander"><img class="reactor" src="arc-reactor.svg" alt="" width="48" height="48">ARC</h1>
+    <p class="greeting" id="greeting"></p>
     <p class="sync" id="syncStatus" data-state="loading" role="status"></p>
   </div>
   <div class="top-actions">
@@ -224,7 +224,7 @@
 </dialog>
 
 <footer class="foot">
-  <span id="appVersion">Protocol Book</span>
+  <span id="appVersion">ARC</span>
   <button type="button" class="link-action" id="checkUpdates" hidden>Check for updates</button>
   <button type="button" class="link-action" id="phoneReminders" hidden>Reminders: on</button>
 </footer>

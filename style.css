@@ -22,9 +22,11 @@
   --off-tint: #0f1c2b;
 
   --radius: 2px;
-  --mono: ui-monospace, "Cascadia Mono", "SF Mono", "Roboto Mono", Consolas, monospace;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* One family for everything: a condensed, engineered face that ships with the system.
+     Figures are tabular, so ids, times and counters line up like instrument readouts. */
   --display: Bahnschrift, "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", sans-serif;
+  --sans: var(--display);
+  --mono: var(--display);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -649,13 +651,34 @@ body {
   background-attachment: fixed;
 }
 
-h1, h2, .today-name, .entry-name, .tab {
-  font-family: var(--display);
-  font-stretch: condensed;
-}
-.top h1 { font-size: 2rem; font-weight: 600; letter-spacing: 0.06em; color: var(--accent); text-shadow: var(--glow); }
-h2 { letter-spacing: 0.04em; font-weight: 600; }
+/* Type scale (1.25 ratio): 0.8 / 1 / 1.25 / 1.56 / 2.44rem. Light and wide for the title,
+   semibold and slightly tracked for headings and names, regular for reading. */
+body { font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.top h1 { display: flex; align-items: center; gap: 14px; }
+.reactor { width: 1.25em; height: 1.25em; flex: none; filter: drop-shadow(0 0 10px rgba(95, 227, 255, 0.55)); }
+.top h1 { font-size: 2.44rem; font-weight: 300; letter-spacing: 0.12em; color: var(--accent); text-shadow: var(--glow); }
+h2 { font-size: 1.56rem; font-weight: 600; letter-spacing: 0.04em; }
+.panel h2, dialog h2 { font-size: 1.25rem; }
+.today-name, .entry-name, .review-name, .suggestion .s-name { font-weight: 600; letter-spacing: 0.08em; }
+.today-id, .entry-id, .review-id { font-weight: 300; letter-spacing: 0.04em; }
+.tab { font-size: 1.05rem; font-weight: 600; letter-spacing: 0.06em; }
+.field > label, legend, .entry-label { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; color: var(--ink-soft); }
+.btn { font-weight: 600; letter-spacing: 0.06em; }
+.sync, .foot, .counts, .today-progress, .chip, .entry-facts { letter-spacing: 0.04em; }
 
+/* The assistant's voice: a greeting and every message type themselves out.
+   Each letter flashes cyan as it lands, then settles. Text is complete in the DOM from the
+   start (screen readers get the whole sentence); only its appearance is staged. */
+.greeting { color: var(--ink); font-size: 1.05rem; letter-spacing: 0.03em; margin-top: 6px; }
+.typed .ch {
+  animation: type-in 0.45s ease-out backwards;
+  animation-delay: calc(var(--i) * 22ms);
+}
+@keyframes type-in {
+  0% { opacity: 0; }
+  1% { opacity: 1; color: var(--accent); text-shadow: 0 0 8px var(--accent); }
+  100% { opacity: 1; }
+}
 /* Header and tabs: translucent glass over the grid, the scan line on open. */
 .top, .tabs { background: rgba(10, 22, 38, 0.82); border-color: var(--line); }
 .top { position: relative; overflow: hidden; }
@@ -752,4 +775,5 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.75); backdrop-filter: blur(2px);
 
 @media (prefers-reduced-motion: reduce) {
   .top::after { animation: none; transform: none; }
+  .typed .ch { animation: none; }
 }
