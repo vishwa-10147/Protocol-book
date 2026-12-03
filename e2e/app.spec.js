@@ -241,7 +241,7 @@ test('the collision dialog offers free names', async () => {
 test('the footer shows the app version from package.json', async () => {
   const { app, page } = await launch();
   const version = require('../package.json').version;
-  await expect(page.locator('#appVersion')).toHaveText(`Protocol Book v${version}`);
+  await expect(page.locator('#appVersion')).toHaveText(`ARC v${version}`);
   await expect(page.locator('#checkUpdates')).toBeVisible();
   await app.close();
 });

@@ -1,6 +1,6 @@
 {
   "appId": "com.protocolbook.app",
-  "appName": "Protocol Book",
+  "appName": "ARC",
   "webDir": "www",
   "server": {
     "androidScheme": "https",
