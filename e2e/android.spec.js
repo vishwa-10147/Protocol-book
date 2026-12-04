@@ -63,7 +63,10 @@ async function openPhone(book, permission = 'granted', release = 404) {
         if (sessionStorage.getItem('__writeFails')) throw new Error('No space left on device');
         window.__files[`${directory}/${path}`] = { data, encoding, recursive };
         return { uri: `file:///storage/emulated/0/Documents/${path}` };
-      }
+      },
+      readdir: async ({ path, directory }) => ({ files: Object.keys(window.__files)
+        .filter(k => k.startsWith(`${directory}/${path}/`)).map(k => ({ name: k.split('/').pop() })) }),
+      deleteFile: async ({ path, directory }) => { delete window.__files[`${directory}/${path}`]; }
     };
     window.Capacitor = { Plugins: { Preferences, Filesystem, LocalNotifications: {
       getPending: async () => ({ notifications: window.__pending.map(n => ({ id: n.id })) }),
@@ -133,7 +136,20 @@ test('phone: turning reminders off cancels them all, on brings them back', async
 test('phone: denied notification permission is shown, not hidden', async () => {
   const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')], 'denied');
   await expect(page.locator('#phoneReminders')).toHaveText(/blocked in Android settings/);
+  await expect(page.locator('#reminderWarn')).toBeVisible();
+  await expect(page.locator('#reminderWarn')).toHaveText(/no reminder will arrive/);
   expect(await pending()).toEqual([]);
+  // Allowed in Android settings, then back to ARC: the warning goes by itself.
+  await page.evaluate(() => { window.__perm = 'granted'; document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(page.locator('#reminderWarn')).toBeHidden();
+  await expect(page.locator('#phoneReminders')).toHaveText('Reminders: on');
+  await browser.close();
+});
+
+test('phone: no reminder warning while notifications are allowed', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
+  await expect(page.locator('#reminderWarn')).toBeHidden();
   await browser.close();
 });
 
@@ -377,12 +393,56 @@ test('phone export: a refused permission or a failed write says so, never a sile
   await page.evaluate(() => sessionStorage.setItem('__storage', 'denied'));
   await page.click('#exportJson');
   await expect(page.locator('#toast')).toHaveText(/Not exported: allow storage access/);
-  expect(await page.evaluate(() => Object.keys(window.__files).length)).toBe(0);
+  expect(await page.evaluate(() => Object.keys(window.__files).filter(k => k.includes('protocol-book-')))).toEqual([]);
   await browser.close();
 
   ({ browser, page } = await openPhone([proto(270, 'SLEEP8')]));
   await page.evaluate(() => sessionStorage.setItem('__writeFails', '1'));
   await page.click('#exportJson');
   await expect(page.locator('#toast')).toHaveText('Not exported: No space left on device');
+  await browser.close();
+});
+
+const backupKey = () => `DOCUMENTS/ARC/arc-backup-${today8()}.json`;
+
+test('phone backup: opening ARC and every change write today’s backup to Documents/ARC', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await expect.poll(() => page.evaluate(k => !!window.__files[k], backupKey())).toBe(true);
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  await expect.poll(async () => JSON.parse((await page.evaluate(k => window.__files[k], backupKey())).data)
+    .protocols[0].log).toContain(todayKey());
+  await browser.close();
+});
+
+test('phone backup: keeps the newest 7 days, leaves exports alone, never saves an empty book', async () => {
+  let { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.evaluate(() => {
+    for (let d = 1; d <= 9; d++) window.__files[`DOCUMENTS/ARC/arc-backup-202601${String(d).padStart(2, '0')}.json`] = { data: '{}' };
+    window.__files['DOCUMENTS/ARC/protocol-book-20260101.json'] = { data: '{}' };
+  });
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  await expect.poll(() => page.evaluate(() => Object.keys(window.__files).filter(k => k.includes('arc-backup-')).length)).toBe(7);
+  const names = await page.evaluate(() => Object.keys(window.__files));
+  expect(names).toContain(backupKey());
+  expect(names).toContain('DOCUMENTS/ARC/protocol-book-20260101.json');
+  expect(names).not.toContain('DOCUMENTS/ARC/arc-backup-20260103.json');
+  await browser.close();
+
+  ({ browser, page } = await openPhone([]));
+  await expect(page.locator('#syncStatus')).toHaveText(/Saved on this phone/);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => Object.keys(window.__files))).toEqual([]);
+  await browser.close();
+});
+
+test('phone backup: a failed backup says so once, not on every save', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8'), proto(101, 'WALK')]);
+  await page.evaluate(() => sessionStorage.setItem('__writeFails', '1'));
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  await expect(page.locator('#toast')).toHaveText(/Daily backup not saved: No space left on device/);
+  await page.locator('#toast').evaluate(t => t.classList.remove('show'));
+  await page.locator('.today-item[data-id="101"] input[type=checkbox]').check();
+  await page.waitForTimeout(500);
+  await expect(page.locator('#toast')).not.toHaveText(/Daily backup/);
   await browser.close();
 });

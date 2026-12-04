@@ -138,6 +138,18 @@ body.blocked .blocked-msg {
 }
 body.blocked .panel, body.blocked .tools, body.blocked .top-actions { opacity: 0.45; pointer-events: none; }
 
+/* ---------- phone: reminders cannot arrive ---------- */
+
+.warn-msg[hidden] { display: none; }
+.warn-msg {
+  margin: 0;
+  padding: 12px clamp(16px, 4vw, 48px);
+  background: var(--idle-tint);
+  border-block: 1px solid var(--idle);
+  color: var(--idle);
+  font-weight: 600;
+}
+
 /* ---------- view tabs ---------- */
 
 .tabs {

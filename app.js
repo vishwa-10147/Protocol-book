@@ -129,6 +129,11 @@ function dayKey(d = new Date()) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// Phone app: one automatic backup file per day in Documents/ARC, the newest `keep` kept.
+const BACKUP_RE = /^arc-backup-\d{8}\.json$/;
+const backupName = (d = new Date()) => `arc-backup-${dayKey(d).replace(/-/g, '')}.json`;
+const oldBackups = (names, keep) => names.filter(n => BACKUP_RE.test(n)).sort().reverse().slice(keep);
+
 function addDays(key, n) {
   const [y, m, d] = key.split('-').map(Number);
   return dayKey(new Date(y, m - 1, d + n));
@@ -384,6 +389,7 @@ function startApp() {
       try { localStorage.setItem(LS_KEY, json); }
       catch (err) { toast('Could not save in this browser. Use Export JSON to keep your book.'); }
       if (prefs) prefs.set({ key: LS_KEY, value: json }).catch(err => toast(`Backup copy not saved: ${err.message}`));
+      autoBackup();
       return;
     }
     const data = payload();
@@ -981,6 +987,27 @@ function startApp() {
     }
   }
 
+  // Every save on the phone also writes today's backup file, outside the app, so a reinstall
+  // or a wiped phone loses at most a day. Silent when it works; says so once when it cannot.
+  const BACKUP_KEEP = 7;
+  let backupChain = Promise.resolve();
+  let backupWarned = false;
+  function autoBackup() {
+    if (!phoneFiles || !book.length) return;      // never let an empty book replace a good copy
+    const body = JSON.stringify(Object.assign({ exported: new Date().toISOString() }, payload()), null, 2);
+    backupChain = backupChain.then(async () => {
+      await phoneFiles.writeFile({ path: `ARC/${backupName()}`, data: body, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+      const { files } = await phoneFiles.readdir({ path: 'ARC', directory: 'DOCUMENTS' });
+      for (const name of oldBackups(files.map(f => f.name), BACKUP_KEEP)) {
+        await phoneFiles.deleteFile({ path: `ARC/${name}`, directory: 'DOCUMENTS' }).catch(() => {});   // a file from an old install may not be ours to delete
+      }
+    }).catch(err => {
+      if (backupWarned) return;
+      backupWarned = true;
+      toast(`Daily backup not saved: ${err.message}. Use Export JSON to keep a copy.`);
+    });
+  }
+
   function download(filename, body, type) {
     if (phoneFiles) return savePhoneFile(filename, body);
     const url = URL.createObjectURL(new Blob([body], { type }));
@@ -1135,10 +1162,12 @@ function startApp() {
       const { notifications } = await notify.getPending();
       if (notifications.length) await notify.cancel({ notifications: notifications.map(n => ({ id: n.id })) });
       const plan = notifyOn() ? phoneReminders(book, new Date(), 14, { muted: mutedIds(), snoozed: snoozes() }) : [];
-      if (!plan.length) return;
+      if (!plan.length) { showReminderWarn(false); return; }
       let perm = (await notify.checkPermissions()).display;
       if (perm.startsWith('prompt')) perm = (await notify.requestPermissions()).display;
-      if (perm !== 'granted') { showNotifyState('blocked'); return; }
+      if (perm !== 'granted') { showNotifyState('blocked'); showReminderWarn(true); return; }
+      showNotifyState();
+      showReminderWarn(false);
       await notify.schedule({ notifications: plan });
       if (!localStorage.getItem(TIP_KEY)) {
         localStorage.setItem(TIP_KEY, '1');
@@ -1146,6 +1175,14 @@ function startApp() {
       }
     }).catch(err => toast(`Reminders not set: ${err.message}`));
     return notifyChain;
+  }
+
+  // Shown on every screen while reminders are due but Android will not let them through;
+  // it goes away by itself once notifications are allowed and the user comes back to ARC.
+  function showReminderWarn(on) {
+    const w = $('reminderWarn');
+    w.hidden = !on;
+    w.textContent = on ? 'Notifications are off for ARC, so no reminder will arrive. Turn them on in Android Settings > Apps > ARC > Notifications.' : '';
   }
 
   function showNotifyState(state = notifyOn() ? 'on' : 'off') {
@@ -1259,6 +1296,7 @@ function startApp() {
     }
     showView(book.some(p => p.status === 'ACTIVE') ? 'today' : 'book');
     syncPhoneReminders();
+    autoBackup();
   }
 
   const ready = init();
@@ -1272,6 +1310,6 @@ if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }

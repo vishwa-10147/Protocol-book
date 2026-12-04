@@ -130,4 +130,12 @@ test('isNewer compares release tags with the installed version', () => {
   assert.strictEqual(L.isNewer('', '1.0.0'), false);
 });
 
+test('daily backups: one file per day, the newest kept, other files never touched', () => {
+  assert.strictEqual(L.backupName(new Date(2026, 0, 5)), 'arc-backup-20260105.json');
+  const names = ['arc-backup-20260103.json', 'protocol-book-20260101.json', 'arc-backup-20260105.json',
+    'arc-backup-20260104.json', 'arc-backup-2026.json', 'notes.txt'];
+  assert.deepStrictEqual(L.oldBackups(names, 2), ['arc-backup-20260103.json']);
+  assert.deepStrictEqual(L.oldBackups(names, 7), []);
+});
+
 console.log(`\n${passed} tests passed`);
