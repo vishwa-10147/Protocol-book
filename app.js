@@ -271,6 +271,8 @@ function startApp() {
   let book = [];
   let mode = 'browser';                 // 'file' (server or desktop) or 'browser' (fallback)
   let view = 'today';
+  let justDone = null;     // the protocol just ticked, so its row glows once
+  let lastDone = null;     // done count at the last Today render, so the count pulses when it rises
   let saveChain = Promise.resolve();    // writes happen one after another, in order
   let pending = null;                   // add/edit waiting on a collision choice
   let deleteTarget = null;
@@ -488,6 +490,7 @@ function startApp() {
   /* ---------- views ---------- */
 
   function showView(v) {
+    const from = view;
     view = v;
     document.querySelectorAll('[data-view-tab]').forEach(tab => {
       const on = tab.dataset.viewTab === v;
@@ -496,7 +499,19 @@ function startApp() {
     });
     $('todayView').hidden = v !== 'today';
     $('bookView').hidden = v !== 'book';
+    if (from !== v) {
+      // The book sits right of Today, so it slides in from the right, Today from the left.
+      replay($(v === 'today' ? 'todayView' : 'bookView'), v === 'book' ? 'enter-from-right' : 'enter-from-left');
+    }
     render();
+  }
+
+  // Restarts a one-off CSS animation on `node` (style.css says what each class does).
+  function replay(node, cls) {
+    node.classList.remove(cls);
+    void node.offsetWidth;                       // forget the last run, so it plays again
+    node.classList.add(cls);
+    node.addEventListener('animationend', () => node.classList.remove(cls), { once: true });
   }
   document.querySelectorAll('[data-view-tab]').forEach(tab => {
     tab.addEventListener('click', () => showView(tab.dataset.viewTab));
@@ -517,6 +532,7 @@ function startApp() {
     $('todayBadge').textContent = active.length ? `${done}/${active.length}` : '';
     greet();
     if (view === 'today') renderToday(); else renderBook();
+    justDone = null;
   }
 
   /* ---------- Today ---------- */
@@ -529,6 +545,8 @@ function startApp() {
       .sort((a, b) => (a.remind || '99') < (b.remind || '99') ? -1 : (a.remind || '99') > (b.remind || '99') ? 1 : a.id - b.id);
     const done = active.filter(isDone).length;
 
+    if (lastDone !== null && done > lastDone) replay($('todayProgress'), 'bump');
+    lastDone = done;
     $('todayProgress').textContent = active.length
       ? (done === active.length ? `All ${active.length} done. Well kept.` : `${done} of ${active.length} done`)
       : '';
@@ -571,7 +589,7 @@ function startApp() {
     } else if (p.remind) meta.push(el('span', { class: 'chip', text: p.remind }));
     if (s > 0) meta.push(el('span', { class: 'chip streak', text: `${s}-day streak` }));
 
-    return el('li', { class: 'today-item' + (done ? ' done' : ''), 'data-id': String(p.id) },
+    const li = el('li', { class: 'today-item' + (done ? ' done' : '') + (p.id === justDone ? ' just-done' : ''), 'data-id': String(p.id) },
       box,
       el('label', { for: `done-${p.id}`, class: 'today-main' },
         el('span', { class: 'today-title' },
@@ -584,13 +602,59 @@ function startApp() {
       ),
       el('span', { class: 'today-meta' }, ...meta)
     );
+    addSwipe(li, p);
+    return li;
   }
+
+  // Swipe on a Today row: right marks it done (or undoes it), left holds its reminder
+  // 5 minutes, like the notification buttons. Touch only; the tick box still does it all.
+  const SWIPE_PX = 90;
+  let swipeEnded = 0;
+  function addSwipe(li, p) {
+    const canHold = () => !!(notify && p.remind && !isDone(p));
+    let start = null;
+    li.addEventListener('pointerdown', ev => {
+      if (ev.pointerType === 'mouse' || ev.target.closest('button')) return;
+      start = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+    });
+    li.addEventListener('pointermove', ev => {
+      if (!start || ev.pointerId !== start.id) return;
+      const x = ev.clientX - start.x, y = ev.clientY - start.y;
+      if (!li.classList.contains('swiping')) {
+        if (Math.abs(y) > 10 && Math.abs(y) > Math.abs(x)) { start = null; return; }   // a scroll, not a swipe
+        if (Math.abs(x) < 10) return;
+        li.classList.add('swiping');
+        if (li.setPointerCapture) li.setPointerCapture(ev.pointerId);
+      }
+      const dx = x < 0 && !canHold() ? x / 4 : x;   // drags stiffly where there is nothing to do
+      li.style.transform = `translateX(${dx}px)`;
+      li.dataset.swipe = dx > SWIPE_PX ? (isDone(p) ? 'undo' : 'done') : dx < -SWIPE_PX ? 'hold' : '';
+    });
+    const end = () => {
+      if (!start) return;
+      start = null;
+      if (!li.classList.contains('swiping')) return;
+      const act = li.dataset.swipe;
+      li.classList.remove('swiping');
+      li.style.transform = '';
+      delete li.dataset.swipe;
+      swipeEnded = Date.now();
+      if (act === 'done' || act === 'undo') toggleDone(p.id, act === 'done');
+      else if (act === 'hold') holdProtocol(p, today);
+    };
+    li.addEventListener('pointerup', end);
+    li.addEventListener('pointercancel', end);
+  }
+  // Lifting the finger after a swipe would also click the row and flip the box back.
+  $('todayList').addEventListener('click', ev => {
+    if (Date.now() - swipeEnded < 400) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
 
   function toggleDone(id, on, day = today) {
     const p = book.find(x => x.id === id);
     if (!p) return;
     const has = p.log.includes(day);
-    if (on && !has) p.log = [...p.log, day].sort().slice(-MAX_LOG);
+    if (on && !has) { p.log = [...p.log, day].sort().slice(-MAX_LOG); justDone = id; }
     if (!on && has) p.log = p.log.filter(d => d !== day);
     saveBook();
     render();
@@ -1215,6 +1279,14 @@ function startApp() {
     toast(on ? 'Notification on for this protocol.' : 'Notification off for this protocol.');
   }
 
+  // Remind again in 5 minutes, once. `day` is the alert's day, even when the hold runs past midnight.
+  async function holdProtocol(p, day) {
+    const at = new Date(Date.now() + HOLD_MINUTES * 60000);
+    setSnooze(p.id, { at: at.toISOString(), day });
+    await syncPhoneReminders();
+    toast(`${p.name}: reminding you again at ${pad(at.getHours())}:${pad(at.getMinutes())}.`);
+  }
+
   // The buttons on each notification. OK = done, Hold = again in 5 minutes, Cancel = not done today.
   async function onNotificationAction({ actionId, notification }) {
     const { pid, day } = (notification && notification.extra) || {};
@@ -1225,10 +1297,7 @@ function startApp() {
       toggleDone(pid, true, day);
       toast(`${p.name} marked done.`);
     } else if (actionId === 'hold') {
-      const at = new Date(Date.now() + HOLD_MINUTES * 60000);
-      setSnooze(pid, { at: at.toISOString(), day });      // the alert's day, even past midnight
-      await syncPhoneReminders();
-      toast(`${p.name}: reminding you again at ${pad(at.getHours())}:${pad(at.getMinutes())}.`);
+      await holdProtocol(p, day);
     } else if (actionId === 'cancel') {
       setSnooze(pid, null);
       toggleDone(pid, false, day);

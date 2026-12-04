@@ -446,3 +446,55 @@ test('phone backup: a failed backup says so once, not on every save', async () =
   await expect(page.locator('#toast')).not.toHaveText(/Daily backup/);
   await browser.close();
 });
+
+// A finger drag across Today row `id`: `dx` pixels sideways, then lift. Android also sends a
+// click on lift; it is sent here too, to prove it does not flip the box back.
+const swipe = (page, id, dx) => page.locator(`.today-item[data-id="${id}"]`).evaluate((li, dx) => {
+  const r = li.getBoundingClientRect();
+  const at = (type, x) => li.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: r.top + r.height / 2
+  }));
+  const x0 = r.left + r.width / 2;
+  at('pointerdown', x0);
+  for (let i = 1; i <= 10; i++) at('pointermove', x0 + (dx * i) / 10);
+  at('pointerup', x0 + dx);
+  li.querySelector('.today-main').click();
+}, dx);
+
+test('swipe: right marks done, right again undoes, and the lift does not flip it back', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  const box = page.locator('.today-item[data-id="270"] input[type=checkbox]');
+  await swipe(page, 270, 160);
+  await expect(box).toBeChecked();
+  await expect(page.locator('.today-item[data-id="270"]')).toHaveClass(/just-done/);
+  await page.waitForTimeout(450);                                          // past the lift-click guard
+  await swipe(page, 270, 160);
+  await expect(box).not.toBeChecked();
+  await browser.close();
+});
+
+test('swipe: left holds the reminder 5 minutes; a short or pointless swipe does nothing', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8'), proto(101, 'WALK', { remind: '' })]);
+  await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
+  await swipe(page, 270, -160);
+  await expect(page.locator('#toast')).toHaveText(/SLEEP8: reminding you again at/);
+  await expect.poll(async () => (await pending()).map(n => n.id)).toContain(27099);
+  await page.waitForTimeout(450);
+
+  await swipe(page, 270, 40);                                               // too short: nothing happens
+  await expect(page.locator('.today-item[data-id="270"] input[type=checkbox]')).not.toBeChecked();
+  await expect(page.locator('.today-item[data-id="270"]')).not.toHaveAttribute('style', /translateX/);   // snapped back
+  await page.waitForTimeout(450);
+  await swipe(page, 101, -400);                                             // no reminder time: nothing to hold
+  expect((await pending()).map(n => n.id)).not.toContain(10199);
+  await browser.close();
+});
+
+test('motion: switching tabs slides the view in from its side', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.click('#tabBook');
+  await expect(page.locator('#bookView')).toHaveClass(/enter-from-right/);
+  await page.click('#tabToday');
+  await expect(page.locator('#todayView')).toHaveClass(/enter-from-left/);
+  await browser.close();
+});
