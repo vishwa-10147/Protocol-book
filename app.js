@@ -244,6 +244,23 @@ function summaryReminders(protocols, now = new Date(), days = 14, at = '') {
   return out;
 }
 
+// Ticks made on the home-screen widget, { "2026-12-04": { "270": true } }, applied to the book's
+// logs (true = done that day, false = undone). Returns how many protocols changed.
+function applyWidgetTicks(book, ticks) {
+  if (!ticks || typeof ticks !== 'object') return 0;
+  let changed = 0;
+  for (const [day, set] of Object.entries(ticks)) {
+    if (!DAY_RE.test(day) || !set || typeof set !== 'object') continue;
+    for (const [id, on] of Object.entries(set)) {
+      const p = (book || []).find(x => x.id === Number(id));
+      if (!p || typeof on !== 'boolean' || p.log.includes(day) === on) continue;
+      p.log = on ? [...p.log, day].sort().slice(-MAX_LOG) : p.log.filter(d => d !== day);
+      changed++;
+    }
+  }
+  return changed;
+}
+
 // Day notes: { "2026-12-04": "slept late" }. Keeps real days and short text; the newest MAX_LOG.
 function cleanNotes(n) {
   if (!n || typeof n !== 'object' || Array.isArray(n)) return {};
@@ -523,6 +540,22 @@ function startApp() {
     }
   }
 
+  // The home-screen widget never writes the book: it leaves its ticks under WIDGET_KEY, and they
+  // join the book here, when ARC opens or comes back to the front.
+  // shortcut: a widget tap in the instant between get and remove is lost; widen to a merge if it is ever seen.
+  const WIDGET_KEY = 'protocolBook.widgetTicks';
+  async function takeWidgetTicks() {
+    if (!prefs || mode !== 'browser') return;
+    try {
+      const { value } = await prefs.get({ key: WIDGET_KEY });
+      if (!value) return;
+      await prefs.remove({ key: WIDGET_KEY });
+      if (applyWidgetTicks(book, JSON.parse(value))) { saveBook(); render(); }
+    } catch (err) {
+      toast(`Ticks from the widget not read: ${err.message}`);
+    }
+  }
+
   function loadBrowser() {
     try {
       const raw = localStorage.getItem(LS_KEY);
@@ -552,7 +585,7 @@ function startApp() {
     }
   }
   window.addEventListener('focus', () => resync());
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { resync(); syncPhoneReminders(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { resync(); takeWidgetTicks().then(syncPhoneReminders); } });
   if (bridge && bridge.onChanged) bridge.onChanged(() => resync(true));
   if (bridge && bridge.onShow) bridge.onShow(v => showView(v));
 
@@ -1452,6 +1485,8 @@ function startApp() {
       showNotifyState();
       showReminderWarn(false);
       await notify.schedule({ notifications: plan });
+      // Alert ids count days from today; the widget needs that day to cancel the right ones.
+      if (prefs) await prefs.set({ key: 'protocolBook.planDay', value: dayKey() });
       if (!localStorage.getItem(TIP_KEY)) {
         localStorage.setItem(TIP_KEY, '1');
         toast('Reminders on. On OnePlus and other phones with battery saving, set Battery to "Unrestricted" for ARC so they arrive on time.');
@@ -1643,6 +1678,7 @@ function startApp() {
       setSync('browser', reason);
     }
     showView(book.some(p => p.status === 'ACTIVE') ? 'today' : 'book');
+    await takeWidgetTicks();
     syncPhoneReminders();
     autoBackup();
   }
@@ -1658,6 +1694,6 @@ if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, summaryReminders, cleanNotes, remindTimes, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, summaryReminders, cleanNotes, remindTimes, applyWidgetTicks, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }

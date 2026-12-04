@@ -4,4 +4,7 @@
     <string name="title_activity_main">ARC</string>
     <string name="package_name">com.protocolbook.app</string>
     <string name="custom_url_scheme">com.protocolbook.app</string>
+    <string name="widget_label">ARC today</string>
+    <string name="widget_description">Today’s protocols. Tap one to mark it done.</string>
+    <string name="widget_empty">No active protocols yet. Tap to open ARC.</string>
 </resources>

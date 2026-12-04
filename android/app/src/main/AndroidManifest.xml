@@ -25,6 +25,23 @@
 
         </activity>
 
+        <!-- Home-screen widget: today's protocols with tick boxes. -->
+        <receiver
+            android:name=".ArcWidget"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/arc_widget_info" />
+        </receiver>
+        <service
+            android:name=".ArcWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

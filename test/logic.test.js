@@ -194,4 +194,15 @@ test('day notes: real days and short text only', () => {
   assert.deepStrictEqual(L.cleanNotes(null), {});
 });
 
+test('widget ticks: done and undone join the log once; unknown ids and bad days are ignored', () => {
+  const book = [{ id: 270, log: ['2026-12-03'] }, { id: 101, log: [] }];
+  const n = L.applyWidgetTicks(book, { '2026-12-04': { 270: true, 101: true, 999: true }, '2026-12-03': { 270: false }, nope: { 101: true } });
+  assert.strictEqual(n, 3);
+  assert.deepStrictEqual(book[0].log, ['2026-12-04']);
+  assert.deepStrictEqual(book[1].log, ['2026-12-04']);
+  assert.strictEqual(L.applyWidgetTicks(book, { '2026-12-04': { 270: true } }), 0, 'already done: no change');
+  assert.strictEqual(L.applyWidgetTicks(book, { '2026-12-04': { 270: 'yes' } }), 0, 'not a boolean');
+  assert.strictEqual(L.applyWidgetTicks(book, null), 0);
+});
+
 console.log(`\n${passed} tests passed`);

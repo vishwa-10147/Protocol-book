@@ -54,7 +54,8 @@ async function openPhone(book, permission = 'granted', release = 404, { freshIns
     // Android Preferences stand-in, kept apart from the page's own storage key.
     const Preferences = {
       get: async ({ key }) => ({ value: localStorage.getItem('__prefs.' + key) }),
-      set: async ({ key, value }) => { localStorage.setItem('__prefs.' + key, value); }
+      set: async ({ key, value }) => { localStorage.setItem('__prefs.' + key, value); },
+      remove: async ({ key }) => { localStorage.removeItem('__prefs.' + key); }
     };
     // Filesystem stand-in: records files instead of writing them. Behaviour set per test
     // through sessionStorage: '__storage' (granted / denied) and '__writeFails'.
@@ -730,5 +731,21 @@ test('several reminder times: up to three from the form, each one scheduled', as
   await expect.poll(async () => (await pending()).filter(n => Math.floor(n.id / 100) === 270).map(n => n.at.slice(11, 16)).length).toBeGreaterThanOrEqual(26);
   await page.click('#tabToday');
   await expect(page.locator('.today-item[data-id="270"] .bell')).toHaveText('🔔 07:00 · 21:00');
+  await browser.close();
+});
+
+test('widget: ticks made on the home screen join the book when ARC opens, then are cleared', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8'), proto(101, 'WALK', { log: [todayKey()] })]);
+  await expect(page.locator('#done-101')).toBeChecked();
+  await page.evaluate(day => localStorage.setItem('__prefs.protocolBook.widgetTicks',
+    JSON.stringify({ [day]: { 270: true, 101: false } })), todayKey());
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));   // back to the front
+  await expect(page.locator('#done-270')).toBeChecked();
+  await expect(page.locator('#done-101')).not.toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem('__prefs.protocolBook.widgetTicks'))).toBeNull();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved.find(p => p.id === 270).log).toContain(todayKey());
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('__prefs.protocolBook.v1')).find(p => p.id === 270).log)).toContain(todayKey());
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('__prefs.protocolBook.planDay'))).toBe(todayKey());
   await browser.close();
 });
