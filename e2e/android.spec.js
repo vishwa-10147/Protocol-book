@@ -619,3 +619,44 @@ test('week strip: seven squares on each Today row, today last, filled for done d
   await expect(page.locator('.today-item[data-id="270"] .week-day').nth(6)).toHaveClass(/on is-today/);
   await browser.close();
 });
+
+test('steps: Working lines become a checklist; the last tick marks the protocol done', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8', { working: 'Phone away\nLights off\nRead 10 pages' })]);
+  const row = page.locator('.today-item[data-id="270"]');
+  await expect(row.locator('.steps-toggle')).toHaveText('Steps 0/3');
+  await row.locator('.steps-toggle').click();
+  await expect(row.locator('.today-steps li')).toHaveText(['Phone away', 'Lights off', 'Read 10 pages']);
+  await row.locator('#step-270-0').check();
+  await row.locator('#step-270-1').check();
+  await expect(row.locator('.steps-toggle')).toHaveText('Steps 2/3');
+  await expect(row.locator('.done-box').first()).not.toBeChecked();
+
+  await page.reload();                                                    // ticks last the day, steps start closed
+  await expect(page.locator('.today-item[data-id="270"] .steps-toggle')).toHaveText('Steps 2/3');
+  await page.locator('.today-item[data-id="270"] .steps-toggle').click();
+  await page.locator('#step-270-2').check();
+  await expect(page.locator('#done-270')).toBeChecked();
+  await expect(page.locator('.today-item[data-id="270"] .steps-toggle')).toHaveText('Steps 3/3');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved[0].log).toContain(todayKey());
+  expect(saved[0].steps).toBeUndefined();                                 // ticks are not written into the book
+  await browser.close();
+});
+
+test('steps: one-line Working shows no checklist; yesterday’s ticks do not carry over', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8', { working: 'Phone away\nLights off' }), proto(101, 'WALK')]);
+  await page.evaluate(() => localStorage.setItem('protocolBook.steps', JSON.stringify({ 270: { day: '2000-01-01', done: ['Phone away'] } })));
+  await page.reload();
+  await expect(page.locator('.today-item[data-id="270"] .steps-toggle')).toHaveText('Steps 0/2');
+  await expect(page.locator('.today-item[data-id="101"] .steps-toggle')).toHaveCount(0);
+  await browser.close();
+});
+
+test('stats: each protocol in The book shows its best streak and the last 30 days', async () => {
+  const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return todayKey(d); };
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8', { log: [day(1), day(2), day(3), day(10), day(40)] }), proto(101, 'WALK')]);
+  await page.click('#tabBook');
+  await expect(page.locator('.entry[data-id="270"] .entry-facts')).toContainText('Best streak 3 · 4 of the last 30 days');
+  await expect(page.locator('.entry[data-id="101"] .entry-facts')).not.toContainText('Best streak');
+  await browser.close();
+});

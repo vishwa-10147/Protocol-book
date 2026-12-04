@@ -145,4 +145,12 @@ test('lastWeek: seven days ending today, across a month end, done days marked', 
   assert.strictEqual(L.lastWeek(undefined, '2026-03-02').filter(d => d.done).length, 0);
 });
 
+test('protocolStats: best run ever and done days in the last 30, ignoring bad and future days', () => {
+  const log = ['2026-01-01', '2026-01-02', '2026-01-03', '2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02',
+    '2026-03-02', 'nope', '2026-03-05'];
+  assert.deepStrictEqual(L.protocolStats(log, '2026-03-02'), { best: 4, last30: 4 });   // Feb 27 to Mar 2, across a month end
+  assert.deepStrictEqual(L.protocolStats(['2026-01-31'], '2026-03-02'), { best: 1, last30: 0 });   // 30 days back is Feb 1
+  assert.deepStrictEqual(L.protocolStats([], '2026-03-02'), { best: 0, last30: 0 });
+});
+
 console.log(`\n${passed} tests passed`);

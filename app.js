@@ -139,6 +139,19 @@ function addDays(key, n) {
   return dayKey(new Date(y, m - 1, d + n));
 }
 
+// Longest run of consecutive done days ever, and how many of the 30 days ending `today` were done.
+function protocolStats(log, today) {
+  const days = [...new Set(log || [])].filter(d => DAY_RE.test(d) && d <= today).sort();
+  let best = 0, run = 0, prev = null;
+  for (const d of days) {
+    run = prev && addDays(prev, 1) === d ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = d;
+  }
+  const from = addDays(today, -29);
+  return { best, last30: days.filter(d => d >= from).length };
+}
+
 // The last 7 days, oldest first, ending `today`: which were done. For the week strip on Today.
 function lastWeek(log, today) {
   return Array.from({ length: 7 }, (_, i) => {
@@ -600,6 +613,16 @@ function startApp() {
       }));
     } else if (p.remind) meta.push(el('span', { class: 'chip', text: p.remind }));
     if (s > 0) meta.push(el('span', { class: 'chip streak', text: `${s}-day streak` }));
+    const steps = lines(p.working);
+    if (steps.length > 1) {
+      const ticked = stepsTicked(p).filter(t => steps.includes(t)).length;
+      const open = openSteps.has(p.id);
+      meta.push(el('button', {
+        type: 'button', class: 'chip steps-toggle', 'aria-expanded': String(open), 'aria-controls': `steps-${p.id}`,
+        text: `Steps ${done ? steps.length : ticked}/${steps.length}`,
+        onclick: () => { if (open) openSteps.delete(p.id); else openSteps.add(p.id); render(); }
+      }));
+    }
 
     const li = el('li', { class: 'today-item' + (done ? ' done' : '') + (p.id === justDone ? ' just-done' : ''), 'data-id': String(p.id) },
       box,
@@ -613,10 +636,42 @@ function startApp() {
         !p.trigger && !p.doneWhen && lines(p.working)[0] ? el('span', { class: 'today-line', text: lines(p.working)[0] }) : null,
         weekStrip(p)
       ),
-      el('span', { class: 'today-meta' }, ...meta)
+      el('span', { class: 'today-meta' }, ...meta),
+      stepList(p)
     );
     addSwipe(li, p);
     return li;
+  }
+
+  // Steps: each line of Working is a step to tick today; the last one marks the protocol done.
+  // Ticks are kept for today only, on this device, beside the book (not in it).
+  const STEPS_KEY = 'protocolBook.steps';       // { id: { day, done: [step text] } }
+  const openSteps = new Set();                   // rows whose checklist is open
+  function stepsTicked(p) {
+    const s = stored(STEPS_KEY, {})[p.id];
+    return s && s.day === today && Array.isArray(s.done) ? s.done : [];
+  }
+  function tickStep(p, step, on) {
+    const all = stored(STEPS_KEY, {});
+    for (const id of Object.keys(all)) if (!all[id] || all[id].day !== today) delete all[id];   // yesterday's ticks go
+    const done = new Set(stepsTicked(p));
+    if (on) done.add(step); else done.delete(step);
+    all[p.id] = { day: today, done: [...done] };
+    localStorage.setItem(STEPS_KEY, JSON.stringify(all));
+    if (on && lines(p.working).every(x => done.has(x)) && !isDone(p)) toggleDone(p.id, true);
+    else { if (on) buzz(); render(); }
+  }
+  function stepList(p) {
+    const steps = lines(p.working);
+    if (steps.length < 2 || !openSteps.has(p.id)) return null;
+    const ticked = new Set(isDone(p) ? steps : stepsTicked(p));
+    return el('ol', { class: 'today-steps', id: `steps-${p.id}` }, ...steps.map((step, i) => {
+      const box = el('input', { type: 'checkbox', id: `step-${p.id}-${i}`, class: 'done-box step-box' });
+      box.checked = ticked.has(step);
+      box.disabled = isDone(p);                 // done is done; untick the protocol to redo steps
+      box.addEventListener('change', () => tickStep(p, step, box.checked));
+      return el('li', {}, box, el('label', { for: box.id, text: step }));
+    }));
   }
 
   // Seven squares, oldest on the left, today on the right; filled for the days it was done.
@@ -635,7 +690,7 @@ function startApp() {
     const canHold = () => !!(notify && p.remind && !isDone(p));
     let start = null;
     li.addEventListener('pointerdown', ev => {
-      if (ev.pointerType === 'mouse' || ev.target.closest('button')) return;
+      if (ev.pointerType === 'mouse' || ev.target.closest('button, .today-steps')) return;
       start = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
     });
     li.addEventListener('pointermove', ev => {
@@ -752,6 +807,8 @@ function startApp() {
     const facts = [];
     if (p.remind) facts.push(`Reminder ${p.remind}`);
     if (s > 0) facts.push(`${s}-day streak`);
+    const st = protocolStats(p.log, today);
+    if (st.best > 0) facts.push(`Best streak ${st.best}`, `${st.last30} of the last 30 days`);
     facts.push(`Reviewed ${ago(p.reviewed || p.created)}`);
 
     return el('article', { class: 'entry', 'data-status': p.status, 'data-id': String(p.id) },
@@ -1461,6 +1518,6 @@ if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, lastWeek, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, lastWeek, protocolStats, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }

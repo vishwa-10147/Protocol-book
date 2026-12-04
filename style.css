@@ -852,6 +852,7 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.75); backdrop-filter: blur(2px);
   .tab[aria-selected="true"] { border-top-color: var(--accent); }
 
   .toast { bottom: calc(80px + env(safe-area-inset-bottom)); max-width: calc(100vw - 32px); }
+  .foot { padding-bottom: 96px; }      /* scrolled to the end, nothing stays under the + button */
 
   .top { flex-wrap: nowrap; align-items: flex-start; }
   .menu-btn {
@@ -967,3 +968,15 @@ dialog::backdrop { background: rgba(2, 6, 12, 0.75); backdrop-filter: blur(2px);
 .week-day { width: 12px; height: 12px; border: 1px solid var(--line); border-radius: 1px; }
 .week-day.on { background: var(--active); border-color: var(--active); box-shadow: 0 0 6px rgba(61, 255, 176, 0.5); }
 .week-day.is-today { outline: 1px solid var(--accent); outline-offset: 1px; }
+
+/* ---------- steps checklist on Today rows ---------- */
+
+button.chip.steps-toggle { cursor: pointer; min-height: 32px; padding: 4px 10px; font: inherit; font-size: 0.78rem; font-weight: 650; color: var(--accent); background: none; }
+button.chip.steps-toggle[aria-expanded="true"] { border-color: var(--accent); }
+.today-steps { grid-column: 1 / -1; list-style: none; margin: 4px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); display: grid; gap: 4px; counter-reset: step; }
+.today-steps li { display: flex; align-items: center; gap: 12px; min-height: 40px; counter-increment: step; }
+.today-steps li::before { content: counter(step); width: 1.4em; text-align: right; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.today-steps .step-box { width: 22px; height: 22px; flex: none; }
+.today-steps .step-box:disabled { opacity: 0.6; cursor: default; }
+.today-steps label { flex: 1; cursor: pointer; overflow-wrap: anywhere; }
+.today-steps input:checked + label { color: var(--ink-soft); text-decoration: line-through; }
