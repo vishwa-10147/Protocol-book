@@ -23,8 +23,22 @@ function buildWww() {
   return WWW;
 }
 
-module.exports = { buildWww };
+// OnePlus/Oppo stretch every exact alarm to a 1-hour window (seen in `dumpsys alarm`: window=+1h);
+// alarm-clock alarms are the one kind they fire on the minute. So the plugin's exact
+// reminder alarm becomes one. Re-applied on every sync because npm ci restores the original.
+const ALARM_FILE = 'node_modules/@capacitor/local-notifications/android/src/main/kotlin/com/capacitorjs/plugins/localnotifications/LocalNotificationManager.kt';
+const EXACT = 'alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pendingIntent)';
+const CLOCK = 'alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(trigger, null), pendingIntent)';
+function patchAlarms() {
+  const src = read(ALARM_FILE);
+  if (src.includes(CLOCK)) return;
+  if (!src.includes(EXACT)) throw new Error(`${ALARM_FILE} changed; update patchAlarms in scripts/android-sync.js`);
+  fs.writeFileSync(path.join(ROOT, ALARM_FILE), src.replace(EXACT, CLOCK));
+}
+
+module.exports = { buildWww, patchAlarms };
 if (require.main === module) {
   buildWww();
+  patchAlarms();
   execSync('npx cap sync android', { cwd: ROOT, stdio: 'inherit' });
 }
