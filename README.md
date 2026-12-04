@@ -142,16 +142,17 @@ Everything is stored in a single file, `protocol-book.json`. By default it lives
       "rules": "No screens for the last 30 minutes.\nSame wake time on weekends.",
       "notes": "",
       "tags": ["health", "night"],
-      "remind": "22:30",
+      "remind": "07:00 22:30",
       "created": "2026-11-22T07:30:00.000Z",
       "reviewed": "2026-11-26T08:00:00.000Z",
-      "log": ["2026-11-27", "2026-11-28", "2026-11-29"]
+      "log": ["2026-11-27", "2026-11-28", "2026-11-29"],
+      "dayNotes": { "2026-11-28": "Slept late, skipped reading." }
     }
   ]
 }
 ```
 
-`log` holds the days a protocol was ticked off (your local calendar day). You can edit the file by hand; the app reloads it when you switch back to the window. Entries with an invalid id, a duplicate id or a duplicate name are ignored.
+`log` holds the days a protocol was ticked off (your local calendar day). `remind` holds up to three times a day, separated by spaces. `dayNotes` holds a short note (up to 200 characters) for any day. You can edit the file by hand; the app reloads it when you switch back to the window. Entries with an invalid id, a duplicate id or a duplicate name are ignored.
 
 ## Security and privacy
 

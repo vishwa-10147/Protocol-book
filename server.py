@@ -37,7 +37,8 @@ STATUSES = {"ACTIVE", "IDLE", "DEACTIVATED"}
 NAME_RE = re.compile(r"^[A-Z0-9]{2,16}$")
 TAG_RE = re.compile(r"^[a-z0-9-]{1,24}$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+REMIND_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d( ([01]\d|2[0-3]):[0-5]\d){0,2}$")   # up to 3 times
+NOTE_MAX = 200
 SNAP_RE = re.compile(r"^protocol-book-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z)(-[a-z0-9-]+)?\.json$")
 TEXT_FIELDS = ("working", "rules", "trigger", "doneWhen", "notes")
 MAX_TEXT = 20000
@@ -204,8 +205,12 @@ def protocol_problem(p):
         if p.get(f) is not None and not is_date(p[f]):
             return f"{f} must be a date."
     remind = p.get("remind", "")
-    if remind != "" and not (isinstance(remind, str) and TIME_RE.match(remind)):
-        return "Reminder must be a time like 07:30."
+    if remind != "" and not (isinstance(remind, str) and REMIND_RE.match(remind)):
+        return "Reminders must be up to 3 times like 07:30."
+    notes = p.get("dayNotes", {})
+    if not isinstance(notes, dict) or len(notes) > MAX_LOG or not all(
+            isinstance(d, str) and DAY_RE.match(d) and isinstance(t, str) and len(t) <= NOTE_MAX for d, t in notes.items()):
+        return f"Day notes need days like 2026-11-29 and at most {NOTE_MAX} characters."
     tags = p.get("tags", [])
     if not isinstance(tags, list) or len(tags) > MAX_TAGS or not all(isinstance(t, str) and TAG_RE.match(t) for t in tags):
         return "Tags use lowercase letters, numbers and dashes."
@@ -242,6 +247,7 @@ def normalize(p):
         "created": p.get("created"),
         "reviewed": p.get("reviewed") or p.get("created"),
         "log": sorted(set(p.get("log") or [])),
+        "dayNotes": p.get("dayNotes") or {},
     }
 
 

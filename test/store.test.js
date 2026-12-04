@@ -59,6 +59,11 @@ test('invalid data is rejected and the file is untouched', () => {
     { protocols: [entry(270, 'A1', 'ACTIVE', { tags: 'x' })] },
     { protocols: [entry(270, 'A1', 'ACTIVE', { remind: '25:00' })] },
     { protocols: [entry(270, 'A1', 'ACTIVE', { log: ['yesterday'] })] },
+    { protocols: [entry(270, 'A1', 'ACTIVE', { remind: '07:00 08:00 09:00 10:00' })] },
+    { protocols: [entry(270, 'A1', 'ACTIVE', { remind: '07:00,21:00' })] },
+    { protocols: [entry(270, 'A1', 'ACTIVE', { dayNotes: { yesterday: 'x' } })] },
+    { protocols: [entry(270, 'A1', 'ACTIVE', { dayNotes: { '2026-11-29': 'x'.repeat(201) } })] },
+    { protocols: [entry(270, 'A1', 'ACTIVE', { dayNotes: ['x'] })] },
     { protocols: [entry(270, 'A1', 'ACTIVE', { created: { evil: 1 } })] },
     { protocols: 'x' },
     null
@@ -75,7 +80,7 @@ test('unknown fields are not written to disk', () => {
   assert.strictEqual(p.script, undefined);
   assert.strictEqual(p.__proto__x, undefined);
   assert.deepStrictEqual(Object.keys(p).sort(),
-    ['created', 'doneWhen', 'id', 'log', 'name', 'notes', 'remind', 'reviewed', 'rules', 'status', 'tags', 'trigger', 'working']);
+    ['created', 'dayNotes', 'doneWhen', 'id', 'log', 'name', 'notes', 'remind', 'reviewed', 'rules', 'status', 'tags', 'trigger', 'working']);
 });
 
 test('a damaged file is reported and never overwritten by a read', () => {
@@ -91,6 +96,7 @@ test('wrong-shaped JSON is reported', () => {
 
 test('validate() accepts a good book', () => {
   assert.strictEqual(validate({ protocols: [entry(555, 'OK', 'ACTIVE', { tags: ['health'], remind: '07:30', log: ['2026-11-29'] })] }), null);
+  assert.strictEqual(validate({ protocols: [entry(555, 'OK', 'ACTIVE', { remind: '07:00 13:00 21:00', dayNotes: { '2026-11-29': 'slept late' } })] }), null);
 });
 
 /* ---------- migration ---------- */

@@ -16,15 +16,20 @@ function firstLine(text) {
   return String(text || '').split('\n').map(s => s.trim()).find(Boolean) || '';
 }
 
-// Protocols whose reminder time falls in (after, upTo] on `day`, that are ACTIVE and not yet done that day.
-// `after` may be '' to mean "since midnight". Times compare as strings because they are zero-padded HH:MM.
+// A protocol's reminder times: "07:00" or up to three, "07:00 21:00".
+const timesOf = p => (typeof p.remind === 'string' && p.remind ? p.remind.split(' ') : []);
+
+// Reminder times in (after, upTo] on `day`, for protocols that are ACTIVE and not yet done that day,
+// as [protocol, time] pairs. `after` may be '' to mean "since midnight". Zero-padded HH:MM compares as text.
+function dueTimes(protocols, day, after, upTo) {
+  return (protocols || []).flatMap(p =>
+    p && p.status === 'ACTIVE' && !(Array.isArray(p.log) && p.log.includes(day))
+      ? timesOf(p).filter(t => t > after && t <= upTo).map(t => [p, t]) : []);
+}
+
+// The protocols with at least one reminder in the window.
 function dueReminders(protocols, day, after, upTo) {
-  return (protocols || []).filter(p =>
-    p && p.status === 'ACTIVE' &&
-    typeof p.remind === 'string' && p.remind &&
-    p.remind > after && p.remind <= upTo &&
-    !(Array.isArray(p.log) && p.log.includes(day))
-  );
+  return [...new Set(dueTimes(protocols, day, after, upTo).map(([p]) => p))];
 }
 
 // Keeps the "last checked" position and returns what to notify on each tick.
@@ -38,8 +43,9 @@ function createScheduler(now = new Date()) {
     const day = dayKey(at);
     const time = timeKey(at);
     if (day !== lastDay) { lastDay = day; lastTime = ''; fired.clear(); }
-    const due = dueReminders(protocols, day, lastTime, time).filter(p => !fired.has(`${day}|${p.id}`));
-    due.forEach(p => fired.add(`${day}|${p.id}`));
+    const fresh = dueTimes(protocols, day, lastTime, time).filter(([p, t]) => !fired.has(`${day}|${p.id}|${t}`));
+    fresh.forEach(([p, t]) => fired.add(`${day}|${p.id}|${t}`));
+    const due = [...new Set(fresh.map(([p]) => p))];      // one notice per protocol, even if two times were missed
     lastTime = time;
     return due.map(p => ({
       id: p.id,

@@ -115,8 +115,8 @@
       <details class="more">
         <summary>Reminder, tags and notes</summary>
         <div class="field">
-          <label for="newRemind">Daily reminder</label>
-          <input id="newRemind" type="time" class="time">
+          <label for="newRemind">Daily reminders (up to 3)</label>
+          <span class="times"><input id="newRemind" type="time" class="time"><input id="newRemind2" type="time" class="time" aria-label="Second reminder (optional)"><input id="newRemind3" type="time" class="time" aria-label="Third reminder (optional)"></span>
           <p class="hint">A system notification at this time on days it is not yet done.</p>
         </div>
         <div class="field">
@@ -208,8 +208,8 @@
     </div>
     <div class="field-row">
       <div class="field">
-        <label for="editRemind">Daily reminder</label>
-        <input id="editRemind" type="time" class="time">
+        <label for="editRemind">Daily reminders (up to 3)</label>
+        <span class="times"><input id="editRemind" type="time" class="time"><input id="editRemind2" type="time" class="time" aria-label="Second reminder (optional)"><input id="editRemind3" type="time" class="time" aria-label="Third reminder (optional)"></span>
       </div>
       <div class="field grow">
         <label for="editTags">Tags</label>
@@ -238,10 +238,38 @@
   </div>
 </dialog>
 
+<!-- DAY NOTE DIALOG -->
+<dialog id="noteDialog" aria-labelledby="noteTitle">
+  <form id="noteForm" novalidate>
+    <h2 id="noteTitle">Note for today</h2>
+    <p class="dlg-label"><label for="noteText">How did it go?</label></p>
+    <textarea id="noteText" rows="3" maxlength="200" placeholder="e.g. Slept late, skipped reading."></textarea>
+    <div class="dlg-foot">
+      <button type="button" class="btn" id="cancelNote">Cancel</button>
+      <button type="submit" class="btn primary">Save note</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- MORNING SUMMARY DIALOG (phone) -->
+<dialog id="summaryDialog" aria-labelledby="summaryTitle">
+  <form id="summaryForm" novalidate>
+    <h2 id="summaryTitle">Morning summary</h2>
+    <p>One notification a day listing the protocols still to do.</p>
+    <p class="dlg-label"><label for="summaryAt">Time</label></p>
+    <input id="summaryAt" type="time" class="time">
+    <div class="dlg-foot">
+      <button type="button" class="btn" id="summaryOff">Turn off</button>
+      <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <footer class="foot">
   <span id="appVersion">ARC</span>
   <button type="button" class="link-action" id="checkUpdates" hidden>Check for updates</button>
   <button type="button" class="link-action" id="phoneReminders" hidden>Reminders: on</button>
+  <button type="button" class="link-action" id="summaryBtn" hidden>Morning summary: off</button>
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

@@ -40,7 +40,7 @@ test('cleanEntry fills v2 defaults and drops bad values', () => {
     tags: ['ok', 'Not OK', 5], log: ['2026-11-29', 'nope', '2026-11-29'], remind: '25:00', working: 7, extra: 'x' });
   assert.deepStrictEqual(e, {
     id: 270, name: 'SLEEP8', status: 'ACTIVE', working: '', rules: '', trigger: '', doneWhen: '', notes: '',
-    tags: ['ok'], remind: '', created: '2026-01-01T00:00:00Z', reviewed: '2026-01-01T00:00:00Z', log: ['2026-11-29']
+    tags: ['ok'], remind: '', created: '2026-01-01T00:00:00Z', reviewed: '2026-01-01T00:00:00Z', log: ['2026-11-29'], dayNotes: {}
   });
   assert.strictEqual(L.cleanEntry({ id: 5, name: 'A1', status: 'ACTIVE' }), null);
   assert.strictEqual(L.cleanEntry({ id: 270, name: 'A B', status: 'ACTIVE' }), null);
@@ -162,6 +162,36 @@ test('historyDays: whole weeks from a Monday up to today, each day with what was
   assert.deepStrictEqual(days.find(d => d.day === '2026-03-02').names, ['A', 'B']);
   assert.deepStrictEqual(days.find(d => d.day === '2026-02-27').names, ['A']);
   assert.strictEqual(L.historyDays([], '2026-03-08', 1).length, 7);     // a Sunday ends a full week
+});
+
+test('several reminder times: kept sorted, each scheduled, first time keeps its old ids', () => {
+  assert.deepStrictEqual(L.remindTimes('21:00 07:00 07:00'), ['07:00', '21:00']);
+  assert.deepStrictEqual(L.remindTimes('07:00 08:00 09:00 10:00'), [], 'at most 3');
+  assert.strictEqual(L.cleanEntry({ id: 270, name: 'SLEEP8', status: 'ACTIVE', remind: '21:00 07:00' }).remind, '07:00 21:00');
+  const now = new Date(2026, 10, 29, 8, 0);
+  const plan = L.phoneReminders([{ id: 101, name: 'P', status: 'ACTIVE', remind: '07:00 12:00 21:00', log: [] }], now, 2);
+  assert.deepStrictEqual(plan.map(n => n.id).sort((a, b) => a - b), [10100, 10101, 10114, 10115, 10128, 10129].filter(id => id !== 10100));
+  assert.ok(plan.every(n => n.id % 100 < 99), 'never the snooze slot');
+});
+
+test('morning summary: one alert a day listing what is still to do, none when all is done', () => {
+  const now = new Date(2026, 10, 29, 8, 0);
+  const ps = [{ id: 101, name: 'WALK', status: 'ACTIVE', log: [] }, { id: 102, name: 'READ', status: 'ACTIVE', log: ['2026-11-30'] },
+    { id: 103, name: 'OLD', status: 'IDLE', log: [] }];
+  const plan = L.summaryReminders(ps, now, 3, '07:00');
+  assert.deepStrictEqual(plan.map(n => n.id), [2, 3], "today's 07:00 has passed");
+  assert.strictEqual(plan[0].body, 'WALK');
+  assert.strictEqual(plan[0].title, 'Today: 1 protocol');
+  assert.strictEqual(plan[1].body, 'WALK, READ');
+  assert.deepStrictEqual(L.summaryReminders(ps, now, 3, ''), [], 'off');
+  assert.deepStrictEqual(L.summaryReminders([], now, 3, '09:00'), [], 'nothing to list');
+});
+
+test('day notes: real days and short text only', () => {
+  assert.deepStrictEqual(L.cleanNotes({ '2026-11-29': '  slept late ', bad: 'x', '2026-11-30': '', '2026-12-01': 5 }), { '2026-11-29': 'slept late' });
+  assert.strictEqual(L.cleanNotes({ '2026-11-29': 'x'.repeat(300) })['2026-11-29'].length, 200);
+  assert.deepStrictEqual(L.cleanNotes(['x']), {});
+  assert.deepStrictEqual(L.cleanNotes(null), {});
 });
 
 console.log(`\n${passed} tests passed`);

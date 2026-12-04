@@ -53,15 +53,19 @@ def v1_upgrade():
 
 
 def round_trip():
-    code, _ = req("PUT", "/api/book", {"protocols": [entry(270, "SLEEP8", tags=["x"], log=["2026-11-29"], evil=1)]})
+    code, _ = req("PUT", "/api/book", {"protocols": [entry(270, "SLEEP8", tags=["x"], log=["2026-11-29"], evil=1,
+                                                         remind="07:00 21:00", dayNotes={"2026-11-29": "slept late"})]})
     assert code == 200, _
     saved = json.loads(server.DATA_FILE.read_text())
     assert saved["version"] == 2 and "evil" not in saved["protocols"][0]
+    assert saved["protocols"][0]["remind"] == "07:00 21:00"
+    assert saved["protocols"][0]["dayNotes"] == {"2026-11-29": "slept late"}
 
 
 def rejects_bad():
     before = server.DATA_FILE.read_text()
-    for bad in [entry(5, "A1"), entry(270, "lower"), entry(270, "A1", tags=["Bad Tag"]), entry(270, "A1", remind="9am"), entry(270, "A1", working=1)]:
+    for bad in [entry(5, "A1"), entry(270, "lower"), entry(270, "A1", tags=["Bad Tag"]), entry(270, "A1", remind="9am"), entry(270, "A1", working=1),
+                entry(270, "A1", remind="07:00 08:00 09:00 10:00"), entry(270, "A1", dayNotes={"nope": "x"})]:
         code, _ = req("PUT", "/api/book", {"protocols": [bad]})
         assert code == 400, bad
     assert server.DATA_FILE.read_text() == before

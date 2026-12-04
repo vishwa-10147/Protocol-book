@@ -677,3 +677,55 @@ test('history map: a square per day for the past year; tapping one says what was
   await expect(grid.locator('.h-day').last()).not.toHaveAttribute('data-level', '0');
   await browser.close();
 });
+
+test('day notes: a note on a Today row is saved in the book and shown on the history map', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.locator('.today-item[data-id="270"] .note-btn').click();
+  await page.fill('#noteText', 'Slept late');
+  await page.click('#noteForm button[type=submit]');
+  await expect(page.locator('.today-item[data-id="270"] .today-note')).toHaveText('Slept late');
+  await expect(page.locator('.today-item[data-id="270"] .note-btn')).toHaveText('✎ Note');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved[0].dayNotes).toEqual({ [todayKey()]: 'Slept late' });
+  await page.locator('#historyGrid .h-day').last().click();
+  await expect(page.locator('#toast')).toContainText('SLEEP8 not done (Slept late)');
+  await page.locator('.today-item[data-id="270"] .note-btn').click();     // emptying it removes it
+  await page.fill('#noteText', '');
+  await page.click('#noteForm button[type=submit]');
+  await expect(page.locator('.today-item[data-id="270"] .today-note')).toHaveCount(0);
+  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1'))))[0].dayNotes).toEqual({});
+  await browser.close();
+});
+
+test('morning summary: set a time, one alert a day lists what is still to do; turning it off removes them', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8'), proto(101, 'WALK', { remind: '' })]);
+  await expect(page.locator('#summaryBtn')).toHaveText('Morning summary: off');
+  await page.click('#summaryBtn');
+  await page.fill('#summaryAt', '06:15');
+  await page.click('#summaryForm button[type=submit]');
+  await expect(page.locator('#summaryBtn')).toHaveText('Morning summary: 06:15');
+  await expect.poll(async () => (await pending()).filter(n => n.id <= 14).length).toBeGreaterThanOrEqual(13);
+  const first = (await pending()).find(n => n.id === 2);
+  expect(first.title).toBe('Today: 2 protocols');
+  await page.click('#summaryBtn');
+  await page.click('#summaryOff');
+  await expect(page.locator('#summaryBtn')).toHaveText('Morning summary: off');
+  await expect.poll(async () => (await pending()).filter(n => n.id <= 14).length).toBe(0);
+  await browser.close();
+});
+
+test('several reminder times: up to three from the form, each one scheduled', async () => {
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8', { remind: '' })]);
+  await page.click('#tabBook');
+  await page.locator('.entry[data-id="270"] button', { hasText: 'Edit' }).click();
+  await page.fill('#editRemind', '21:00');
+  await page.fill('#editRemind2', '07:00');
+  await page.click('#editForm button[type=submit]');
+  await expect(page.locator('.entry[data-id="270"] .entry-facts')).toContainText('Reminder 07:00, 21:00');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved[0].remind).toBe('07:00 21:00');
+  await expect.poll(async () => (await pending()).filter(n => Math.floor(n.id / 100) === 270).map(n => n.at.slice(11, 16)).length).toBeGreaterThanOrEqual(26);
+  await page.click('#tabToday');
+  await expect(page.locator('.today-item[data-id="270"] .bell')).toHaveText('🔔 07:00 · 21:00');
+  await browser.close();
+});

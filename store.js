@@ -10,7 +10,8 @@ const STATUSES = new Set(['ACTIVE', 'IDLE', 'DEACTIVATED']);
 const NAME_RE = /^[A-Z0-9]{2,16}$/;
 const TAG_RE = /^[a-z0-9-]{1,24}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const REMIND_RE = /^([01]\d|2[0-3]):[0-5]\d( ([01]\d|2[0-3]):[0-5]\d){0,2}$/;   // up to 3 times, e.g. "07:00 21:00"
+const NOTE_MAX = 200;
 
 const MAX_TEXT = 20000;          // per text field
 const MAX_PROTOCOLS = 900;       // there are only 900 ids
@@ -86,8 +87,15 @@ function protocolProblem(p) {
   }
   if (p.created !== undefined && p.created !== null && !isIsoish(p.created)) return 'Created must be a date.';
   if (p.reviewed !== undefined && p.reviewed !== null && !isIsoish(p.reviewed)) return 'Reviewed must be a date.';
-  if (p.remind !== undefined && p.remind !== '' && !(typeof p.remind === 'string' && TIME_RE.test(p.remind))) {
-    return 'Reminder must be a time like 07:30.';
+  if (p.remind !== undefined && p.remind !== '' && !(typeof p.remind === 'string' && REMIND_RE.test(p.remind))) {
+    return 'Reminders must be up to 3 times like 07:30.';
+  }
+  if (p.dayNotes !== undefined) {
+    const n = p.dayNotes;
+    if (!n || typeof n !== 'object' || Array.isArray(n) || Object.keys(n).length > MAX_LOG) return 'Day notes must be a list of days.';
+    if (!Object.entries(n).every(([d, t]) => DAY_RE.test(d) && typeof t === 'string' && t.length <= NOTE_MAX)) {
+      return `Day notes need days like 2026-11-29 and at most ${NOTE_MAX} characters.`;
+    }
   }
   if (p.tags !== undefined) {
     if (!Array.isArray(p.tags) || p.tags.length > MAX_TAGS) return `Tags must be a list of at most ${MAX_TAGS}.`;
@@ -133,7 +141,8 @@ function normalizeProtocol(p) {
     remind: p.remind || '',
     created: p.created || null,
     reviewed: p.reviewed || p.created || null,
-    log: [...new Set(p.log || [])].sort()
+    log: [...new Set(p.log || [])].sort(),
+    dayNotes: p.dayNotes || {}
   };
 }
 

@@ -51,4 +51,16 @@ test('dayKey uses the local calendar day', () => {
   assert.strictEqual(dayKey(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
 });
 
+test('several times a day: each fires once, a missed pair gives one notice', () => {
+  const tick = createScheduler(at(6, 0));
+  const list = [p(101, '07:00 21:00')];
+  assert.deepStrictEqual(tick(list, at(7, 0)).map(x => x.id), [101]);
+  assert.deepStrictEqual(tick(list, at(20, 0)), []);
+  assert.deepStrictEqual(tick(list, at(21, 0)).map(x => x.id), [101], 'the second time fires too');
+  assert.deepStrictEqual(tick(list, at(21, 0)), []);
+  const late = createScheduler(at(6, 0));
+  assert.deepStrictEqual(late([p(102, '07:00 08:00')], at(9, 0)).map(x => x.id), [102], 'one notice after sleep, not two');
+  assert.deepStrictEqual(dueReminders([p(103, '07:00 21:00', { log: ['2026-11-29'] })], '2026-11-29', '', '23:59'), [], 'done today');
+});
+
 console.log(`\n${passed} tests passed`);

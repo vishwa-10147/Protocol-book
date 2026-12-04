@@ -117,6 +117,11 @@ const REVIEW_DAYS = 30;
 const TAG_RE = /^[a-z0-9-]{1,24}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+// A protocol's reminders: up to 3 times a day, space-separated, e.g. "07:00 21:00".
+const REMIND_RE = /^([01]\d|2[0-3]):[0-5]\d( ([01]\d|2[0-3]):[0-5]\d){0,2}$/;
+const MAX_TIMES = 3;
+const remindTimes = r => (typeof r === 'string' && REMIND_RE.test(r) ? [...new Set(r.split(' '))].sort() : []);
+const NOTE_MAX = 200;           // characters in one day's note
 const MAX_TEXT = 20000;
 const MAX_TAGS = 20;
 const MAX_LOG = 1100;
@@ -185,15 +190,16 @@ function streak(log, today = dayKey()) {
 }
 
 // Phone notifications for the next `days` days: ACTIVE protocols with a reminder time, not muted,
-// not done that day, still ahead of `now`. At most one alert per protocol per day, plus one
-// "Hold" alert when the user snoozed it. Ids: protocol id * 100 + day offset; 99 is the snooze.
+// not done that day, still ahead of `now`. One alert per reminder time per day, plus one
+// "Hold" alert when the user snoozed it. Ids: protocol id * 100 + time slot * 14 + day offset
+// (so the first time keeps its old ids); 99 is the snooze.
 // A snooze is { at, day }: it keeps its alert's day, so a Hold past midnight still counts for that day.
 // shortcut: alerts stop after `days` days if the app is never opened; a native daily job would fix that.
 const SNOOZE_SLOT = 99;
 function phoneReminders(protocols, now = new Date(), days = 14, { muted = [], snoozed = {} } = {}) {
   const out = [];
   const off = new Set(muted);
-  const live = (protocols || []).filter(p => p && p.status === 'ACTIVE' && TIME_RE.test(p.remind || '') && !off.has(p.id));
+  const live = (protocols || []).filter(p => p && p.status === 'ACTIVE' && remindTimes(p.remind).length && !off.has(p.id));
   const bodyOf = p => [p.trigger, p.working].map(s => String(s || '').split('\n').map(x => x.trim()).find(Boolean)).find(Boolean) || 'Time for this protocol.';
   const alert = (p, id, at, day) => ({
     id, title: `${p.id} ${p.name}`, body: bodyOf(p), actionTypeId: 'PROTOCOL',
@@ -209,12 +215,40 @@ function phoneReminders(protocols, now = new Date(), days = 14, { muted = [], sn
     const day = dayKey(date);
     for (const p of live) {
       if ((p.log || []).includes(day)) continue;
-      const [h, m] = p.remind.split(':').map(Number);
-      const at = new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m);
-      if (at > now) out.push(alert(p, p.id * 100 + d, at, day));
+      remindTimes(p.remind).forEach((t, slot) => {
+        const [h, m] = t.split(':').map(Number);
+        const at = new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m);
+        if (at > now) out.push(alert(p, p.id * 100 + slot * 14 + d, at, day));
+      });
     }
   }
   return out.slice(0, 400);   // Android allows an app 500 pending alarms; soonest days first
+}
+
+// The optional morning summary: one alert a day at `at` ("07:00") listing the active protocols
+// not done that day. Ids 1 to 14 (day offset + 1), below every protocol's ids.
+function summaryReminders(protocols, now = new Date(), days = 14, at = '') {
+  if (!TIME_RE.test(at || '')) return [];
+  const [h, m] = at.split(':').map(Number);
+  const out = [];
+  for (let d = 0; d < Math.min(days, 14); d++) {
+    const when = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, h, m);
+    const day = dayKey(when);
+    const open = (protocols || []).filter(p => p && p.status === 'ACTIVE' && !(p.log || []).includes(day));
+    if (when <= now || !open.length) continue;
+    out.push({
+      id: d + 1, title: `Today: ${open.length} protocol${open.length === 1 ? '' : 's'}`,
+      body: open.map(p => p.name).join(', '), schedule: { at: when, allowWhileIdle: true }
+    });
+  }
+  return out;
+}
+
+// Day notes: { "2026-12-04": "slept late" }. Keeps real days and short text; the newest MAX_LOG.
+function cleanNotes(n) {
+  if (!n || typeof n !== 'object' || Array.isArray(n)) return {};
+  const days = Object.keys(n).filter(d => DAY_RE.test(d) && typeof n[d] === 'string' && n[d].trim()).sort().slice(-MAX_LOG);
+  return Object.fromEntries(days.map(d => [d, n[d].trim().slice(0, NOTE_MAX)]));
 }
 
 // True when release `tag` (e.g. "v1.3.0") is a higher x.y.z than `current` ("1.2.1").
@@ -271,10 +305,11 @@ function cleanEntry(p, now = new Date().toISOString()) {
     doneWhen: text(p.doneWhen),
     notes: text(p.notes),
     tags,
-    remind: typeof p.remind === 'string' && TIME_RE.test(p.remind) ? p.remind : '',
+    remind: remindTimes(p.remind).join(' '),
     created,
     reviewed: isDate(p.reviewed) ? p.reviewed : created,
-    log
+    log,
+    dayNotes: cleanNotes(p.dayNotes)
   };
 }
 
@@ -624,11 +659,16 @@ function startApp() {
       const on = !mutedIds().includes(p.id);
       meta.push(el('button', {
         type: 'button', class: 'chip bell' + (on ? '' : ' off'), 'aria-pressed': String(on),
-        'aria-label': `Notification for ${p.name} at ${p.remind}: ${on ? 'on' : 'off'}`,
-        text: `${on ? '🔔' : '🔕'} ${p.remind}`, onclick: () => toggleMute(p.id)
+        'aria-label': `Notification for ${p.name} at ${remindTimes(p.remind).join(', ')}: ${on ? 'on' : 'off'}`,
+        text: `${on ? '🔔' : '🔕'} ${remindTimes(p.remind).join(' · ')}`, onclick: () => toggleMute(p.id)
       }));
-    } else if (p.remind) meta.push(el('span', { class: 'chip', text: p.remind }));
+    } else if (p.remind) meta.push(el('span', { class: 'chip', text: remindTimes(p.remind).join(' · ') }));
     if (s > 0) meta.push(el('span', { class: 'chip streak', text: `${s}-day streak` }));
+    meta.push(el('button', {
+      type: 'button', class: 'chip note-btn' + (p.dayNotes[today] ? ' has-note' : ''),
+      'aria-label': `${p.dayNotes[today] ? 'Edit' : 'Add'} today's note for ${p.name}`,
+      text: p.dayNotes[today] ? '✎ Note' : '✎ Add note', onclick: () => askNote(p)
+    }));
     const steps = lines(p.working);
     if (steps.length > 1) {
       const ticked = stepsTicked(p).filter(t => steps.includes(t)).length;
@@ -653,7 +693,8 @@ function startApp() {
         weekStrip(p)
       ),
       el('span', { class: 'today-meta' }, ...meta),
-      stepList(p)
+      stepList(p),
+      p.dayNotes[today] ? el('p', { class: 'today-note', text: p.dayNotes[today] }) : null
     );
     addSwipe(li, p);
     return li;
@@ -681,9 +722,34 @@ function startApp() {
     const cell = ev.target.closest('.h-day');
     if (!cell) return;
     const day = cell.dataset.day;
-    const names = book.filter(p => p.log.includes(day)).map(p => p.name);
+    const done = book.filter(p => p.log.includes(day)).map(p => p.name + (p.dayNotes[day] ? ` (${p.dayNotes[day]})` : ''));
+    const noted = book.filter(p => !p.log.includes(day) && p.dayNotes[day]).map(p => `${p.name} not done (${p.dayNotes[day]})`);
     const when = new Date(day + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-    toast(names.length ? `${when}: ${names.join(', ')}` : `${when}: nothing done`);
+    toast(done.length || noted.length ? `${when}: ${[...done, ...noted].join(', ')}` : `${when}: nothing done`);
+  });
+
+  // A short note on how today went, kept per protocol per day in the book (so exports carry it).
+  let noteTarget = null;
+  function askNote(p) {
+    noteTarget = p.id;
+    $('noteTitle').textContent = `Note for ${p.name}, today`;
+    $('noteText').value = p.dayNotes[today] || '';
+    $('noteDialog').showModal();
+    $('noteText').focus();
+  }
+  $('cancelNote').addEventListener('click', () => $('noteDialog').close());
+  $('noteForm').addEventListener('submit', ev => {
+    ev.preventDefault();
+    const p = book.find(x => x.id === noteTarget);
+    $('noteDialog').close();
+    if (!p) return;
+    const note = $('noteText').value.trim().slice(0, NOTE_MAX);
+    const notes = { ...p.dayNotes };
+    if (note) notes[today] = note; else delete notes[today];
+    p.dayNotes = cleanNotes(notes);
+    saveBook();
+    render();
+    toast(note ? `Note saved for ${p.name}.` : `Note removed from ${p.name}.`);
   });
 
   // Steps: each line of Working is a step to tick today; the last one marks the protocol done.
@@ -733,7 +799,7 @@ function startApp() {
     const canHold = () => !!(notify && p.remind && !isDone(p));
     let start = null;
     li.addEventListener('pointerdown', ev => {
-      if (ev.pointerType === 'mouse' || ev.target.closest('button, .today-steps')) return;
+      if (ev.pointerType === 'mouse' || ev.target.closest('button, .today-steps, .today-note')) return;
       start = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
     });
     li.addEventListener('pointermove', ev => {
@@ -848,7 +914,7 @@ function startApp() {
     );
 
     const facts = [];
-    if (p.remind) facts.push(`Reminder ${p.remind}`);
+    if (p.remind) facts.push(`Reminder ${remindTimes(p.remind).join(', ')}`);
     if (s > 0) facts.push(`${s}-day streak`);
     const st = protocolStats(p.log, today);
     if (st.best > 0) facts.push(`Best streak ${st.best}`, `${st.last30} of the last 30 days`);
@@ -978,7 +1044,8 @@ function startApp() {
   function readFields(prefix) {
     const v = id => $(prefix + id).value;
     const tags = parseTags(v('Tags'));
-    const remind = v('Remind');
+    const typed = [v('Remind'), v('Remind2'), v('Remind3')].filter(Boolean);
+    const times = [...new Set(typed)].sort();
     const fields = {
       trigger: v('Trigger').trim(),
       working: v('Working').trim(),
@@ -986,11 +1053,11 @@ function startApp() {
       rules: v('Rules').trim(),
       notes: v('Notes').trim(),
       tags,
-      remind: TIME_RE.test(remind) ? remind : ''
+      remind: times.every(t => TIME_RE.test(t)) ? times.join(' ') : ''
     };
     const tooLong = Object.entries(fields).find(([, val]) => typeof val === 'string' && val.length > MAX_TEXT);
     const problem = tagsProblem(tags) ||
-      (remind && !TIME_RE.test(remind) ? 'Reminder must be a time like 07:30.' : '') ||
+      (times.some(t => !TIME_RE.test(t)) ? 'Each reminder must be a time like 07:30.' : '') ||
       (tooLong ? `${tooLong[0]} is too long (max ${MAX_TEXT} characters).` : '');
     return { fields, problem };
   }
@@ -1002,7 +1069,8 @@ function startApp() {
     $(prefix + 'Rules').value = p.rules;
     $(prefix + 'Notes').value = p.notes;
     $(prefix + 'Tags').value = p.tags.join(' ');
-    $(prefix + 'Remind').value = p.remind;
+    const times = remindTimes(p.remind);
+    ['Remind', 'Remind2', 'Remind3'].forEach((id, i) => { $(prefix + id).value = times[i] || ''; });
   }
 
   /* ---------- add a protocol ---------- */
@@ -1034,7 +1102,8 @@ function startApp() {
         ...pending.fields,
         created: now,
         reviewed: now,
-        log: []
+        log: [],
+        dayNotes: {}
       });
       saveBook();
       render();
@@ -1230,7 +1299,7 @@ function startApp() {
       out.push(`Status:   ${p.status}`);
       out.push(`Created:  ${stamp(p.created)}`);
       out.push(`Reviewed: ${stamp(p.reviewed)}`);
-      if (p.remind) out.push(`Reminder: ${p.remind}`);
+      if (p.remind) out.push(`Reminder: ${remindTimes(p.remind).join(', ')}`);
       if (p.tags.length) out.push(`Tags:     ${p.tags.map(t => '#' + t).join(' ')}`);
       out.push(`Streak:   ${streak(p.log, today)} days`);
       block('When', p.trigger);
@@ -1372,7 +1441,10 @@ function startApp() {
     notifyChain = notifyChain.then(async () => {
       const { notifications } = await notify.getPending();
       if (notifications.length) await notify.cancel({ notifications: notifications.map(n => ({ id: n.id })) });
-      const plan = notifyOn() ? phoneReminders(book, new Date(), 14, { muted: mutedIds(), snoozed: snoozes() }) : [];
+      const plan = notifyOn() ? [
+        ...phoneReminders(book, new Date(), 14, { muted: mutedIds(), snoozed: snoozes() }),
+        ...summaryReminders(book, new Date(), 14, localStorage.getItem(SUMMARY_KEY) || '')
+      ] : [];
       if (!plan.length) { showReminderWarn(false); return; }
       let perm = (await notify.checkPermissions()).display;
       if (perm.startsWith('prompt')) perm = (await notify.requestPermissions()).display;
@@ -1452,7 +1524,32 @@ function startApp() {
     }
   }
 
+  // Morning summary: a phone-only setting beside the book, '' when off.
+  const SUMMARY_KEY = 'protocolBook.summaryAt';
+  function showSummaryState() {
+    const at = localStorage.getItem(SUMMARY_KEY) || '';
+    $('summaryBtn').textContent = at ? `Morning summary: ${at}` : 'Morning summary: off';
+  }
+  async function setSummary(at) {
+    if (at) localStorage.setItem(SUMMARY_KEY, at); else localStorage.removeItem(SUMMARY_KEY);
+    $('summaryDialog').close();
+    showSummaryState();
+    await syncPhoneReminders();
+    toast(at ? `Morning summary every day at ${at}.` : 'Morning summary off.');
+  }
+
   if (notify) {
+    $('summaryBtn').hidden = false;
+    showSummaryState();
+    $('summaryBtn').addEventListener('click', () => {
+      $('summaryAt').value = localStorage.getItem(SUMMARY_KEY) || '07:00';
+      $('summaryDialog').showModal();
+    });
+    $('summaryForm').addEventListener('submit', ev => {
+      ev.preventDefault();
+      if (TIME_RE.test($('summaryAt').value)) setSummary($('summaryAt').value);
+    });
+    $('summaryOff').addEventListener('click', () => setSummary(''));
     $('phoneReminders').hidden = false;
     showNotifyState();
     $('phoneReminders').addEventListener('click', async () => {
@@ -1561,6 +1658,6 @@ if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, summaryReminders, cleanNotes, remindTimes, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }

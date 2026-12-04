@@ -262,7 +262,7 @@ button.chip.bell.off { opacity: 0.6; text-decoration: line-through; }
 
 @media (max-width: 520px) {
   .today-item { grid-template-columns: auto minmax(0, 1fr); }
-  .today-meta { grid-column: 2; flex-direction: row; justify-content: flex-start; }
+  .today-meta { grid-column: 2; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; }
 }
 
 .review { margin-top: 36px; }
@@ -365,6 +365,8 @@ textarea { resize: vertical; min-height: 84px; }
   margin-bottom: 12px;
 }
 .time { max-width: 150px; font-family: var(--mono); }
+.times { display: flex; flex-wrap: wrap; gap: 8px; }
+.times .time { flex: 1 1 100px; }
 .field-row { display: flex; gap: 14px; flex-wrap: wrap; }
 .field-row .grow { flex: 1; min-width: 180px; }
 
@@ -1004,3 +1006,10 @@ button.chip.steps-toggle[aria-expanded="true"] { border-color: var(--accent); }
 .h-day.is-today { outline: 1px solid var(--accent); outline-offset: 1px; }
 .history-key { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin-top: 6px; font-size: 0.78rem; color: var(--ink-soft); }
 .history-key .h-day { cursor: default; }
+
+/* ---------- day notes on Today rows ---------- */
+
+button.chip.note-btn { cursor: pointer; min-height: 32px; padding: 4px 10px; font: inherit; font-size: 0.78rem; font-weight: 650; color: var(--ink-soft); background: none; }
+button.chip.note-btn.has-note { color: var(--accent); border-color: var(--accent); }
+.today-note { grid-column: 1 / -1; margin: 2px 0 0; padding: 8px 12px; border-left: 2px solid var(--accent); background: rgba(95, 227, 255, 0.05); color: var(--ink); font-size: 0.9rem; overflow-wrap: anywhere; }
+#noteText { width: 100%; }
