@@ -163,9 +163,9 @@ function todaySummary() {
 
 function refreshTray() {
   if (!tray) return;
-  tray.setToolTip(`Protocol Book · ${todaySummary()}`);
+  tray.setToolTip(`ARC · ${todaySummary()}`);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Protocol Book', click: () => showWindow() },
+    { label: 'Open ARC', click: () => showWindow() },
     { label: todaySummary(), click: () => showWindow('today') },
     { type: 'separator' },
     { label: 'Quit', click: () => { quitting = true; app.quit(); } }
@@ -217,7 +217,7 @@ function setOpenAtLogin(on) {
     if (on) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, [
-        '[Desktop Entry]', 'Type=Application', 'Name=Protocol Book',
+        '[Desktop Entry]', 'Type=Application', 'Name=ARC',
         `Exec=${desktopExecQuote(process.env.APPIMAGE)} --hidden`,
         'X-GNOME-Autostart-enabled=true', ''
       ].join('\n'));
@@ -259,7 +259,7 @@ function getUpdater() {
   updater.on('update-available', async info => {
     const r = await dialog.showMessageBox(win, {
       type: 'info', buttons: ['Download', 'Not now'], defaultId: 0, cancelId: 1,
-      message: `Protocol Book ${info.version} is available.`,
+      message: `ARC ${info.version} is available.`,
       detail: 'It downloads from the project\'s GitHub Releases. Your book is not touched.'
     });
     if (r.response === 0) updater.downloadUpdate().catch(err => updateError(err));
@@ -270,7 +270,7 @@ function getUpdater() {
   updater.on('update-downloaded', async info => {
     const r = await dialog.showMessageBox(win, {
       type: 'info', buttons: ['Restart now', 'When I quit'], defaultId: 0, cancelId: 1,
-      message: `Protocol Book ${info.version} is ready to install.`
+      message: `ARC ${info.version} is ready to install.`
     });
     if (r.response === 0) { quitting = true; updater.quitAndInstall(); }
   });
@@ -288,7 +288,7 @@ async function checkForUpdates(manual) {
     if (!manual) return;
     const r = await dialog.showMessageBox(win, {
       type: 'info', buttons: ['Open Releases page', 'Cancel'], defaultId: 0, cancelId: 1,
-      message: 'This copy of Protocol Book cannot update itself.',
+      message: 'This copy of ARC cannot update itself.',
       detail: process.platform === 'darwin'
         ? 'macOS only lets signed apps replace themselves. Download the new version from the Releases page.'
         : 'Download the new version from the Releases page.'
@@ -355,7 +355,7 @@ async function restoreFromBackup() {
     title: 'Restore from a backup',
     defaultPath: dir,
     properties: ['openFile'],
-    filters: [{ name: 'Protocol Book backups', extensions: ['json', 'bak'] }]
+    filters: [{ name: 'ARC backups', extensions: ['json', 'bak'] }]
   });
   if (r.canceled || !r.filePaths[0]) return;
   const file = r.filePaths[0];
@@ -388,7 +388,7 @@ function createWindow() {
     minWidth: 380,
     minHeight: 520,
     show: false,
-    title: 'Protocol Book',
+    title: 'ARC',
     icon: ICON,
     webPreferences: {
       preload: path.join(APP_DIR, 'preload.js'),
@@ -483,9 +483,9 @@ function buildMenu() {
       submenu: [
         { label: 'Releases page', click: () => shell.openExternal(RELEASES_URL) },
         {
-          label: 'About Protocol Book',
+          label: 'About ARC',
           click: () => dialog.showMessageBox(win, {
-            type: 'info', message: `Protocol Book ${app.getVersion()}`,
+            type: 'info', message: `ARC ${app.getVersion()}`,
             detail: `Book: ${dataFile()}\nBackups: ${store.snapshotDir(dataFile())}`
           })
         }

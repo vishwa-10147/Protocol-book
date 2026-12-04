@@ -1,4 +1,4 @@
-/* Protocol Book
+/* ARC (Automated Routine Commander)
    id = SHA-256(NAME) mod 900 + 100  ->  always a 3-digit number (100-999)
 
    Part 1: pure logic (hashing, validation, suggestions)
@@ -137,6 +137,14 @@ const oldBackups = (names, keep) => names.filter(n => BACKUP_RE.test(n)).sort().
 function addDays(key, n) {
   const [y, m, d] = key.split('-').map(Number);
   return dayKey(new Date(y, m - 1, d + n));
+}
+
+// The last 7 days, oldest first, ending `today`: which were done. For the week strip on Today.
+function lastWeek(log, today) {
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(today, i - 6);
+    return { day, done: (log || []).includes(day) };
+  });
 }
 
 // Consecutive done days ending today, or ending yesterday if today is not ticked yet.
@@ -602,12 +610,21 @@ function startApp() {
         ),
         p.trigger ? el('span', { class: 'today-line' }, el('b', { text: 'When ' }), lines(p.trigger).join(' · ')) : null,
         p.doneWhen ? el('span', { class: 'today-line' }, el('b', { text: 'Done when ' }), lines(p.doneWhen).join(' · ')) : null,
-        !p.trigger && !p.doneWhen && lines(p.working)[0] ? el('span', { class: 'today-line', text: lines(p.working)[0] }) : null
+        !p.trigger && !p.doneWhen && lines(p.working)[0] ? el('span', { class: 'today-line', text: lines(p.working)[0] }) : null,
+        weekStrip(p)
       ),
       el('span', { class: 'today-meta' }, ...meta)
     );
     addSwipe(li, p);
     return li;
+  }
+
+  // Seven squares, oldest on the left, today on the right; filled for the days it was done.
+  function weekStrip(p) {
+    const week = lastWeek(p.log, today);
+    const n = week.filter(d => d.done).length;
+    return el('span', { class: 'week', role: 'img', 'aria-label': `Done ${n} of the last 7 days` },
+      ...week.map(d => el('span', { class: 'week-day' + (d.done ? ' on' : '') + (d.day === today ? ' is-today' : ''), title: d.day })));
   }
 
   // Swipe on a Today row: right marks it done (or undoes it), left holds its reminder
@@ -1095,14 +1112,14 @@ function startApp() {
 
   $('exportJson').addEventListener('click', () => {
     const data = Object.assign({ exported: new Date().toISOString() }, payload());
-    download(`protocol-book-${fileDate()}.json`, JSON.stringify(data, null, 2), 'application/json');
+    download(`arc-${fileDate()}.json`, JSON.stringify(data, null, 2), 'application/json');
     toast('Exported a copy as JSON.');
   });
 
   $('exportTxt').addEventListener('click', () => {
     const bar = '='.repeat(56);
     const thin = '-'.repeat(56);
-    const out = ['PROTOCOL BOOK', `Exported ${stamp(new Date().toISOString())}`, `${book.length} protocols`, bar, ''];
+    const out = ['ARC', `Exported ${stamp(new Date().toISOString())}`, `${book.length} protocols`, bar, ''];
     const block = (title, value, bullet = '') => {
       const l = lines(value);
       out.push(`${title}:`);
@@ -1123,7 +1140,7 @@ function startApp() {
       if (p.notes) block('Notes', p.notes);
       out.push(thin, '');
     });
-    download(`protocol-book-${fileDate()}.txt`, out.join('\n'), 'text/plain');
+    download(`arc-${fileDate()}.txt`, out.join('\n'), 'text/plain');
     toast('Exported a copy as TXT.');
   });
 
@@ -1133,28 +1150,52 @@ function startApp() {
     if (!file) return;
     try {
       if (file.size > 5 * 1024 * 1024) throw new Error('too big');
-      const data = JSON.parse(await file.text());
-      const incoming = Array.isArray(data) ? data : data && data.protocols;
-      if (!Array.isArray(incoming)) throw new Error('shape');
-      if (data && Number.isInteger(data.version) && data.version > SCHEMA_VERSION) {
-        toast('That file was made by a newer version of ARC. Update the app first.');
-        return;
-      }
-
-      const { list } = cleanList(incoming);
-      let added = 0;
-      list.forEach(entry => {
-        if (book.some(p => p.id === entry.id || p.name === entry.name)) return;
-        book.push(entry);
-        added++;
-      });
-      saveBook();
-      render();
-      toast(`Imported ${added}, skipped ${incoming.length - added}.`);
+      const r = mergeBackup(JSON.parse(await file.text()));
+      if (r) toast(`Imported ${r.added}, skipped ${r.skipped}.`);
     } catch (err) {
       toast('That file is not a valid ARC backup (JSON).');
     }
   });
+
+  // Adds the backup's protocols that are not in the book yet; never replaces or deletes one.
+  // Returns the counts, or null when the file is from a newer ARC. Throws on a file that is not a book.
+  function mergeBackup(data) {
+    const incoming = Array.isArray(data) ? data : data && data.protocols;
+    if (!Array.isArray(incoming)) throw new Error('shape');
+    if (data && Number.isInteger(data.version) && data.version > SCHEMA_VERSION) {
+      toast('That file was made by a newer version of ARC. Update the app first.');
+      return null;
+    }
+    const { list } = cleanList(incoming);
+    let added = 0;
+    list.forEach(entry => {
+      if (book.some(p => p.id === entry.id || p.name === entry.name)) return;
+      book.push(entry);
+      added++;
+    });
+    saveBook();
+    render();
+    return { added, skipped: incoming.length - added };
+  }
+
+  // Phone: bring back the newest daily backup without hunting for it in the file picker.
+  if (phoneFiles) {
+    $('restoreBackup').hidden = false;
+    $('restoreBackup').addEventListener('click', async () => {
+      let name;
+      try {
+        const { files } = await phoneFiles.readdir({ path: 'ARC', directory: 'DOCUMENTS' });
+        name = files.map(f => f.name).filter(n => BACKUP_RE.test(n)).sort().pop();
+        if (!name) throw new Error('none');
+        const { data } = await phoneFiles.readFile({ path: `ARC/${name}`, directory: 'DOCUMENTS', encoding: 'utf8' });
+        const r = mergeBackup(JSON.parse(data));
+        if (r) toast(r.added ? `Restored ${r.added} from ${name}. ${r.skipped} already here.` : `Nothing to restore: everything in ${name} is already here.`);
+      } catch (err) {
+        // After a reinstall Android may hide the old app's files; the file picker can still reach them.
+        toast(`${name ? `Could not open ${name}` : 'No backup found'}. Use Import JSON and pick arc-backup-….json in Documents/ARC.`);
+      }
+    });
+  }
 
   /* ---------- version + updates (footer) ---------- */
 
@@ -1420,6 +1461,6 @@ if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, lastWeek, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }

@@ -151,13 +151,13 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
             ./gradlew assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk "../apk-out/Protocol-Book-$V.apk"
+            cp app/build/outputs/apk/release/app-release.apk "../apk-out/ARC-$V.apk"
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "The ANDROID_KEYSTORE_BASE64 secret is missing, so this release could not update installed phones. See README, 'Android signing key'."
             exit 1
           else
             ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "../apk-out/Protocol-Book-$V-debug.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "../apk-out/ARC-$V-debug.apk"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

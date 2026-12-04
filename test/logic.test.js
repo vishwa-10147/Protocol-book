@@ -138,4 +138,11 @@ test('daily backups: one file per day, the newest kept, other files never touche
   assert.deepStrictEqual(L.oldBackups(names, 7), []);
 });
 
+test('lastWeek: seven days ending today, across a month end, done days marked', () => {
+  const w = L.lastWeek(['2026-02-27', '2026-03-02', '2026-03-09'], '2026-03-02');
+  assert.deepStrictEqual(w.map(d => d.day), ['2026-02-24', '2026-02-25', '2026-02-26', '2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02']);
+  assert.deepStrictEqual(w.map(d => d.done), [false, false, false, true, false, false, true]);
+  assert.strictEqual(L.lastWeek(undefined, '2026-03-02').filter(d => d.done).length, 0);
+});
+
 console.log(`\n${passed} tests passed`);

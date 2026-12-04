@@ -66,11 +66,11 @@ Pre-built apps are attached to every [Release](https://github.com/vishwa-10147/P
 
 | System | File | Notes |
 |---|---|---|
-| Windows | `Protocol-Book-Setup-1.1.0.exe` | Installer with a desktop shortcut. Can update itself. |
-| Windows | `Protocol-Book-1.1.0-portable.exe` | Runs without installing. Update by downloading again. |
-| macOS | `Protocol-Book-1.1.0-x64.dmg` | Intel Macs |
-| macOS | `Protocol-Book-1.1.0-arm64.dmg` | Apple Silicon Macs |
-| Linux | `Protocol-Book-1.1.0.AppImage` | Mark as executable, then double-click. Can update itself. |
+| Windows | `ARC-Setup-1.1.0.exe` | Installer with a desktop shortcut. Can update itself. |
+| Windows | `ARC-1.1.0-portable.exe` | Runs without installing. Update by downloading again. |
+| macOS | `ARC-1.1.0-x64.dmg` | Intel Macs |
+| macOS | `ARC-1.1.0-arm64.dmg` | Apple Silicon Macs |
+| Linux | `ARC-1.1.0.AppImage` | Mark as executable, then double-click. Can update itself. |
 
 Each release also lists `SHA256SUMS.txt`, so you can check a download.
 
@@ -80,7 +80,7 @@ The apps are not code-signed, so your system will warn you the first time.
 
 - **Windows:** "Windows protected your PC" → **More info** → **Run anyway**.
 - **macOS:** right-click the app → **Open** → **Open**. If macOS says the app is damaged, run `xattr -cr "/Applications/Protocol Book.app"`.
-- **Linux:** `chmod +x Protocol-Book-1.1.0.AppImage`, then run it.
+- **Linux:** `chmod +x ARC-1.1.0.AppImage`, then run it.
 
 Computers managed by a school or employer may block unsigned apps by policy. In that case, ask your administrator to allow it.
 
@@ -213,7 +213,7 @@ Tap the 🔔 time on a protocol in **Today** to turn its notification off (🔕)
 **Updates.** Tap **Check for updates** at the bottom of the page. If GitHub has a newer release, the app offers to download its APK; open the file and tap **Install**. Your book is kept.
 
 **Getting the app**
-- **From a release:** download `Protocol-Book-<version>.apk` from [Releases](https://github.com/vishwa-10147/Protocol-book/releases) on your phone and install it (allow installs from unknown sources once).
+- **From a release:** download `ARC-<version>.apk` from [Releases](https://github.com/vishwa-10147/Protocol-book/releases) on your phone and install it (allow installs from unknown sources once).
 - **Test build of the latest commit:** Actions > Build apps > the latest run > Artifacts > `protocol-book-android`.
 - **Build it yourself:** install [Android Studio](https://developer.android.com/studio), run `npm run android:sync` then `npm run android:open`, and press Run for an emulator or a USB-connected phone. Run `android:sync` again after changing `index.html`, `style.css` or `app.js`.
 

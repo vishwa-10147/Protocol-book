@@ -1,7 +1,7 @@
 {
   "name": "protocol-book",
   "productName": "Protocol Book",
-  "version": "1.3.5",
+  "version": "1.3.6",
   "description": "A ledger of personal protocols with hashed 3-digit ids, a daily checklist and reminders, saved to a JSON file you own.",
   "author": "Protocol Book",
   "license": "MIT",
@@ -73,7 +73,7 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "artifactName": "Protocol-Book-Setup-${version}.${ext}"
+      "artifactName": "ARC-Setup-${version}.${ext}"
     },
     "mac": {
       "icon": "build/icon.png",
@@ -87,7 +87,7 @@
           ]
         }
       ],
-      "artifactName": "Protocol-Book-${version}-${arch}.${ext}"
+      "artifactName": "ARC-${version}-${arch}.${ext}"
     },
     "linux": {
       "icon": "build/icon.png",
@@ -96,10 +96,10 @@
         "AppImage"
       ],
       "syncDesktopName": true,
-      "artifactName": "Protocol-Book-${version}.${ext}"
+      "artifactName": "ARC-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "Protocol-Book-${version}-portable.${ext}"
+      "artifactName": "ARC-${version}-portable.${ext}"
     },
     "asar": true,
     "electronFuses": {

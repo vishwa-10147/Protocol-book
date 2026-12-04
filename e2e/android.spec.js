@@ -66,7 +66,12 @@ async function openPhone(book, permission = 'granted', release = 404) {
       },
       readdir: async ({ path, directory }) => ({ files: Object.keys(window.__files)
         .filter(k => k.startsWith(`${directory}/${path}/`)).map(k => ({ name: k.split('/').pop() })) }),
-      deleteFile: async ({ path, directory }) => { delete window.__files[`${directory}/${path}`]; }
+      deleteFile: async ({ path, directory }) => { delete window.__files[`${directory}/${path}`]; },
+      readFile: async ({ path, directory }) => {
+        const f = window.__files[`${directory}/${path}`];
+        if (!f) throw new Error('File does not exist');
+        return { data: f.data };
+      }
     };
     // App (the back button) and Haptics stand-ins: record what ARC asks of the phone.
     window.__buzz = [];
@@ -373,9 +378,9 @@ test('phone export: JSON goes to Documents/ARC as a complete, valid book', async
   const { browser, page } = await openPhone([proto(270, 'SLEEP8', { log: [todayKey()] }), proto(101, 'WALK')]);
   await page.click('#menuBtn');
   await page.click('#exportJson');
-  await expect(page.locator('#toast')).toHaveText(`Exported to Documents/ARC/protocol-book-${today8()}.json`);
+  await expect(page.locator('#toast')).toHaveText(`Exported to Documents/ARC/arc-${today8()}.json`);
   const files = await page.evaluate(() => window.__files);
-  const f = files[`DOCUMENTS/ARC/protocol-book-${today8()}.json`];
+  const f = files[`DOCUMENTS/ARC/arc-${today8()}.json`];
   expect(f.encoding).toBe('utf8');
   expect(f.recursive).toBe(true);                                         // creates the ARC folder
   const book = JSON.parse(f.data);
@@ -389,9 +394,9 @@ test('phone export: TXT is written too', async () => {
   const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
   await page.click('#menuBtn');
   await page.click('#exportTxt');
-  await expect(page.locator('#toast')).toHaveText(`Exported to Documents/ARC/protocol-book-${today8()}.txt`);
+  await expect(page.locator('#toast')).toHaveText(`Exported to Documents/ARC/arc-${today8()}.txt`);
   const files = await page.evaluate(() => window.__files);
-  expect(files[`DOCUMENTS/ARC/protocol-book-${today8()}.txt`].data).toContain('SLEEP8');
+  expect(files[`DOCUMENTS/ARC/arc-${today8()}.txt`].data).toContain('SLEEP8');
   await browser.close();
 });
 
@@ -401,7 +406,7 @@ test('phone export: a refused permission or a failed write says so, never a sile
   await page.click('#menuBtn');
   await page.click('#exportJson');
   await expect(page.locator('#toast')).toHaveText(/Not exported: allow storage access/);
-  expect(await page.evaluate(() => Object.keys(window.__files).filter(k => k.includes('protocol-book-')))).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(window.__files).filter(k => /ARC\/arc-\d{8}\./.test(k)))).toEqual([]);
   await browser.close();
 
   ({ browser, page } = await openPhone([proto(270, 'SLEEP8')]));
@@ -574,5 +579,43 @@ test('phone haptics: a tick and a tab switch each vibrate', async () => {
   await expect.poll(() => page.evaluate(() => window.__buzz)).toEqual(['MEDIUM']);
   await page.click('#tabBook');
   await expect.poll(() => page.evaluate(() => window.__buzz.length)).toBe(2);
+  await browser.close();
+});
+
+test('phone restore: the newest daily backup comes back in one tap, adding only what is missing', async () => {
+  const { browser, page } = await openPhone([proto(101, 'WALK')]);
+  const backup = (protocols) => JSON.stringify({ book: 'Protocol Book', version: 2, protocols });
+  await page.evaluate(([older, newer]) => {
+    window.__files['DOCUMENTS/ARC/arc-backup-20200101.json'] = { data: older };
+    window.__files['DOCUMENTS/ARC/arc-backup-20991231.json'] = { data: newer };     // newest by date
+  }, [backup([proto(500, 'OLD')]), backup([proto(270, 'SLEEP8'), proto(101, 'WALK', { working: 'changed' })])]);
+  await page.click('#menuBtn');
+  await page.click('#restoreBackup');
+  await expect(page.locator('#toast')).toHaveText('Restored 1 from arc-backup-20991231.json. 1 already here.');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved.map(p => p.name).sort()).toEqual(['SLEEP8', 'WALK']);
+  expect(saved.find(p => p.name === 'WALK').working).toBe('Step one.');               // never overwritten
+  await browser.close();
+});
+
+test('phone restore: with no backup it points to Import JSON, and changes nothing', async () => {
+  const { browser, page } = await openPhone([]);
+  await page.click('#menuBtn');
+  await page.click('#restoreBackup');
+  await expect(page.locator('#toast')).toHaveText(/No backup found\. Use Import JSON/);
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('protocolBook.v1')) || '[]')).toEqual([]);
+  await browser.close();
+});
+
+test('week strip: seven squares on each Today row, today last, filled for done days', async () => {
+  const yesterday = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return todayKey(d); })();
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8', { log: [yesterday] })]);
+  const week = page.locator('.today-item[data-id="270"] .week');
+  await expect(week.locator('.week-day')).toHaveCount(7);
+  await expect(week).toHaveAttribute('aria-label', 'Done 1 of the last 7 days');
+  await expect(week.locator('.week-day').nth(5)).toHaveClass(/on/);
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  await expect(page.locator('.today-item[data-id="270"] .week')).toHaveAttribute('aria-label', 'Done 2 of the last 7 days');
+  await expect(page.locator('.today-item[data-id="270"] .week-day').nth(6)).toHaveClass(/on is-today/);
   await browser.close();
 });
