@@ -660,3 +660,20 @@ test('stats: each protocol in The book shows its best streak and the last 30 day
   await expect(page.locator('.entry[data-id="101"] .entry-facts')).not.toContainText('Best streak');
   await browser.close();
 });
+
+test('history map: a square per day for the past year; tapping one says what was done', async () => {
+  const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return todayKey(d); };
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8', { log: [day(1), day(2)] }), proto(101, 'WALK', { log: [day(1)] })]);
+  const grid = page.locator('#historyGrid');
+  await expect(page.locator('#historySection')).toBeVisible();
+  expect(await grid.locator('.h-day').count()).toBeGreaterThanOrEqual(365);
+  await expect(grid.locator('.h-day').last()).toHaveClass(/is-today/);
+  await expect(grid.locator(`[data-day="${day(1)}"]`)).toHaveAttribute('data-level', '4');   // both done: the busiest day
+  await expect(grid.locator(`[data-day="${day(2)}"]`)).toHaveAttribute('data-level', '2');
+  await expect(page.locator('#historySummary')).toHaveText('3 done on 2 days in the past year');
+  await grid.locator(`[data-day="${day(1)}"]`).click();
+  await expect(page.locator('#toast')).toHaveText(/SLEEP8, WALK$/);
+  await page.locator('.today-item[data-id="101"] input[type=checkbox]').check();             // a tick shows up at once
+  await expect(grid.locator('.h-day').last()).not.toHaveAttribute('data-level', '0');
+  await browser.close();
+});

@@ -152,6 +152,21 @@ function protocolStats(log, today) {
   return { best, last30: days.filter(d => d >= from).length };
 }
 
+// The history map: every day of the last `weeks` weeks (Monday first, ending today) with the
+// names of the protocols done on it.
+function historyDays(protocols, today, weeks = 53) {
+  const byDay = {};
+  for (const p of protocols || []) {
+    for (const d of new Set(p.log || [])) if (DAY_RE.test(d) && d <= today) (byDay[d] = byDay[d] || []).push(p.name);
+  }
+  const [y, m, d] = today.split('-').map(Number);
+  const monday = (new Date(y, m - 1, d).getDay() + 6) % 7;
+  const start = addDays(today, -(monday + (weeks - 1) * 7));
+  const days = [];
+  for (let i = 0, day = start; day <= today; i++, day = addDays(start, i)) days.push({ day, names: byDay[day] || [] });
+  return days;
+}
+
 // The last 7 days, oldest first, ending `today`: which were done. For the week strip on Today.
 function lastWeek(log, today) {
   return Array.from({ length: 7 }, (_, i) => {
@@ -582,6 +597,7 @@ function startApp() {
 
     $('todayList').replaceChildren(...active.map(todayNode));
     $('todayEmpty').hidden = active.length > 0;
+    renderHistory();
 
     const due = book.filter(p => reviewDue(p)).sort((a, b) => a.id - b.id);
     $('reviewSection').hidden = due.length === 0;
@@ -642,6 +658,33 @@ function startApp() {
     addSwipe(li, p);
     return li;
   }
+
+  // A square per day for the past year, brighter the more protocols were done; tap one to see them.
+  function renderHistory() {
+    const days = historyDays(book, today);
+    const most = Math.max(1, ...days.map(d => d.names.length));
+    const doneDays = days.filter(d => d.names.length).length;
+    const ticks = days.reduce((n, d) => n + d.names.length, 0);
+    $('historySection').hidden = !book.length;
+    $('historySummary').textContent = `${ticks} done on ${doneDays} days in the past year`;
+    const grid = $('historyGrid');
+    grid.setAttribute('aria-label', `History: ${ticks} protocols done on ${doneDays} days in the past year`);
+    grid.replaceChildren(...days.map(({ day, names }) => el('span', {
+      class: 'h-day' + (day === today ? ' is-today' : ''),
+      'data-day': day,
+      'data-level': String(names.length ? Math.ceil((names.length / most) * 4) : 0),
+      title: `${day}: ${names.length} done`
+    })));
+    grid.scrollLeft = grid.scrollWidth;          // newest weeks in view, older ones a swipe away
+  }
+  $('historyGrid').addEventListener('click', ev => {
+    const cell = ev.target.closest('.h-day');
+    if (!cell) return;
+    const day = cell.dataset.day;
+    const names = book.filter(p => p.log.includes(day)).map(p => p.name);
+    const when = new Date(day + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+    toast(names.length ? `${when}: ${names.join(', ')}` : `${when}: nothing done`);
+  });
 
   // Steps: each line of Working is a step to tick today; the last one marks the protocol done.
   // Ticks are kept for today only, on this device, beside the book (not in it).
@@ -1518,6 +1561,6 @@ if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, lastWeek, protocolStats, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }

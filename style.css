@@ -980,3 +980,27 @@ button.chip.steps-toggle[aria-expanded="true"] { border-color: var(--accent); }
 .today-steps .step-box:disabled { opacity: 0.6; cursor: default; }
 .today-steps label { flex: 1; cursor: pointer; overflow-wrap: anywhere; }
 .today-steps input:checked + label { color: var(--ink-soft); text-decoration: line-through; }
+
+/* ---------- history map on Today ---------- */
+
+.history { margin-top: 36px; }
+.history-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.history-summary { color: var(--ink-soft); font-size: 0.88rem; letter-spacing: 0.04em; }
+.history-grid {
+  display: grid;
+  grid-template-rows: repeat(7, 12px);
+  grid-auto-flow: column;
+  grid-auto-columns: 12px;
+  gap: 3px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  scrollbar-width: thin;
+}
+.h-day { display: inline-block; width: 12px; height: 12px; border-radius: 1px; background: rgba(95, 227, 255, 0.06); border: 1px solid rgba(95, 227, 255, 0.08); cursor: pointer; }
+.h-day[data-level="1"] { background: rgba(61, 255, 176, 0.25); border-color: transparent; }
+.h-day[data-level="2"] { background: rgba(61, 255, 176, 0.5); border-color: transparent; }
+.h-day[data-level="3"] { background: rgba(61, 255, 176, 0.75); border-color: transparent; }
+.h-day[data-level="4"] { background: var(--active); border-color: transparent; box-shadow: 0 0 6px rgba(61, 255, 176, 0.6); }
+.h-day.is-today { outline: 1px solid var(--accent); outline-offset: 1px; }
+.history-key { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin-top: 6px; font-size: 0.78rem; color: var(--ink-soft); }
+.history-key .h-day { cursor: default; }

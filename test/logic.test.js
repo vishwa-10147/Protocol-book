@@ -153,4 +153,15 @@ test('protocolStats: best run ever and done days in the last 30, ignoring bad an
   assert.deepStrictEqual(L.protocolStats([], '2026-03-02'), { best: 0, last30: 0 });
 });
 
+test('historyDays: whole weeks from a Monday up to today, each day with what was done', () => {
+  const ps = [{ name: 'A', log: ['2026-03-02', '2026-02-27', 'bad', '2026-03-09'] }, { name: 'B', log: ['2026-03-02'] }];
+  const days = L.historyDays(ps, '2026-03-04', 2);                       // a Wednesday
+  assert.strictEqual(days[0].day, '2026-02-23');                         // Monday, a week before this week's
+  assert.strictEqual(days[days.length - 1].day, '2026-03-04');           // stops at today, no future days
+  assert.strictEqual(days.length, 10);
+  assert.deepStrictEqual(days.find(d => d.day === '2026-03-02').names, ['A', 'B']);
+  assert.deepStrictEqual(days.find(d => d.day === '2026-02-27').names, ['A']);
+  assert.strictEqual(L.historyDays([], '2026-03-08', 1).length, 7);     // a Sunday ends a full week
+});
+
 console.log(`\n${passed} tests passed`);
