@@ -266,6 +266,9 @@ function startApp() {
   const bridge = window.bookStore || null;   // present only inside the desktop app
   // Android app only: a second copy of the book in the app's Preferences (see restoreFromMirror).
   const prefs = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Preferences;
+  // Android app only: a short vibration that answers a tap. Never blocks or fails anything.
+  const haptics = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
+  function buzz(style = 'LIGHT') { if (haptics) haptics.impact({ style }).catch(() => {}); }
   let dataPath = '';                         // full path of the data file, when known
 
   let book = [];
@@ -500,6 +503,7 @@ function startApp() {
     $('todayView').hidden = v !== 'today';
     $('bookView').hidden = v !== 'book';
     if (from !== v) {
+      buzz();
       // The book sits right of Today, so it slides in from the right, Today from the left.
       replay($(v === 'today' ? 'todayView' : 'bookView'), v === 'book' ? 'enter-from-right' : 'enter-from-left');
     }
@@ -628,7 +632,9 @@ function startApp() {
       }
       const dx = x < 0 && !canHold() ? x / 4 : x;   // drags stiffly where there is nothing to do
       li.style.transform = `translateX(${dx}px)`;
-      li.dataset.swipe = dx > SWIPE_PX ? (isDone(p) ? 'undo' : 'done') : dx < -SWIPE_PX ? 'hold' : '';
+      const next = dx > SWIPE_PX ? (isDone(p) ? 'undo' : 'done') : dx < -SWIPE_PX ? 'hold' : '';
+      if (next && next !== li.dataset.swipe) buzz();       // the moment letting go would act
+      li.dataset.swipe = next;
     });
     const end = () => {
       if (!start) return;
@@ -654,7 +660,7 @@ function startApp() {
     const p = book.find(x => x.id === id);
     if (!p) return;
     const has = p.log.includes(day);
-    if (on && !has) { p.log = [...p.log, day].sort().slice(-MAX_LOG); justDone = id; }
+    if (on && !has) { p.log = [...p.log, day].sort().slice(-MAX_LOG); justDone = id; buzz('MEDIUM'); }
     if (!on && has) p.log = p.log.filter(d => d !== day);
     saveBook();
     render();
@@ -919,7 +925,7 @@ function startApp() {
       $('idPreview').textContent = 'Id appears here as you type.';
       $('idPreview').className = 'id-preview';
       toast(`Saved ${name} as id ${hashId(name)}.`);
-      $('name').focus();
+      if (document.body.classList.contains('sheet-open')) setLayer(null); else $('name').focus();
     } else {
       const p = book.find(x => x.id === pending.targetId);
       if (p) {
@@ -1312,6 +1318,41 @@ function startApp() {
       localStorage.setItem(NOTIFY_KEY, notifyOn() ? 'off' : 'on');
       showNotifyState();
       await syncPhoneReminders();
+    });
+  }
+
+  /* ---------- phone layout: + sheet, ⋮ menu, Android back button ---------- */
+
+  // At most one sheet is open: 'sheet-open' (new protocol), 'menu-open' (export and import), or none.
+  function setLayer(cls) {
+    document.body.classList.remove('sheet-open', 'menu-open');
+    if (cls) document.body.classList.add(cls);
+    $('menuBtn').setAttribute('aria-expanded', String(cls === 'menu-open'));
+    $('sheetBackdrop').hidden = !cls;
+  }
+  const layer = () => ['sheet-open', 'menu-open'].find(c => document.body.classList.contains(c)) || null;
+
+  $('addFab').addEventListener('click', () => {
+    if (view !== 'book') showView('book');
+    setLayer('sheet-open');
+    $('name').focus();
+  });
+  $('closeSheet').addEventListener('click', () => setLayer(null));
+  $('sheetBackdrop').addEventListener('click', () => setLayer(null));
+  $('menuBtn').addEventListener('click', () => setLayer(layer() === 'menu-open' ? null : 'menu-open'));
+  // An export or import closes the menu, after the tap has done its job (the file picker included).
+  $('topActions').addEventListener('click', () => { if (layer() === 'menu-open') setTimeout(() => setLayer(null)); });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && layer()) setLayer(null); });
+
+  // Back closes what is open, then goes from The book to Today, then leaves ARC where it is.
+  const appPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (appPlugin) {
+    appPlugin.addListener('backButton', () => {
+      const open = document.querySelector('dialog[open]');
+      if (open) open.close();
+      else if (layer()) setLayer(null);
+      else if (view === 'book') showView('today');
+      else appPlugin.minimizeApp();
     });
   }
 

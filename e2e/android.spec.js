@@ -68,7 +68,12 @@ async function openPhone(book, permission = 'granted', release = 404) {
         .filter(k => k.startsWith(`${directory}/${path}/`)).map(k => ({ name: k.split('/').pop() })) }),
       deleteFile: async ({ path, directory }) => { delete window.__files[`${directory}/${path}`]; }
     };
-    window.Capacitor = { Plugins: { Preferences, Filesystem, LocalNotifications: {
+    // App (the back button) and Haptics stand-ins: record what ARC asks of the phone.
+    window.__buzz = [];
+    window.__minimized = 0;
+    const App = { addListener: (event, cb) => { if (event === 'backButton') window.__back = cb; }, minimizeApp: async () => { window.__minimized++; } };
+    const Haptics = { impact: async ({ style }) => { window.__buzz.push(style); } };
+    window.Capacitor = { Plugins: { Preferences, Filesystem, App, Haptics, LocalNotifications: {
       getPending: async () => ({ notifications: window.__pending.map(n => ({ id: n.id })) }),
       cancel: async ({ notifications }) => {
         const ids = new Set(notifications.map(n => n.id));
@@ -366,6 +371,7 @@ const today8 = () => todayKey().replace(/-/g, '');
 
 test('phone export: JSON goes to Documents/ARC as a complete, valid book', async () => {
   const { browser, page } = await openPhone([proto(270, 'SLEEP8', { log: [todayKey()] }), proto(101, 'WALK')]);
+  await page.click('#menuBtn');
   await page.click('#exportJson');
   await expect(page.locator('#toast')).toHaveText(`Exported to Documents/ARC/protocol-book-${today8()}.json`);
   const files = await page.evaluate(() => window.__files);
@@ -381,6 +387,7 @@ test('phone export: JSON goes to Documents/ARC as a complete, valid book', async
 
 test('phone export: TXT is written too', async () => {
   const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.click('#menuBtn');
   await page.click('#exportTxt');
   await expect(page.locator('#toast')).toHaveText(`Exported to Documents/ARC/protocol-book-${today8()}.txt`);
   const files = await page.evaluate(() => window.__files);
@@ -391,6 +398,7 @@ test('phone export: TXT is written too', async () => {
 test('phone export: a refused permission or a failed write says so, never a silent no-op', async () => {
   let { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
   await page.evaluate(() => sessionStorage.setItem('__storage', 'denied'));
+  await page.click('#menuBtn');
   await page.click('#exportJson');
   await expect(page.locator('#toast')).toHaveText(/Not exported: allow storage access/);
   expect(await page.evaluate(() => Object.keys(window.__files).filter(k => k.includes('protocol-book-')))).toEqual([]);
@@ -398,6 +406,7 @@ test('phone export: a refused permission or a failed write says so, never a sile
 
   ({ browser, page } = await openPhone([proto(270, 'SLEEP8')]));
   await page.evaluate(() => sessionStorage.setItem('__writeFails', '1'));
+  await page.click('#menuBtn');
   await page.click('#exportJson');
   await expect(page.locator('#toast')).toHaveText('Not exported: No space left on device');
   await browser.close();
@@ -496,5 +505,74 @@ test('motion: switching tabs slides the view in from its side', async () => {
   await expect(page.locator('#bookView')).toHaveClass(/enter-from-right/);
   await page.click('#tabToday');
   await expect(page.locator('#todayView')).toHaveClass(/enter-from-left/);
+  await browser.close();
+});
+
+test('phone layout: tabs sit at the bottom, export and import wait behind the menu', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  const tabs = await page.locator('.tabs').boundingBox();
+  expect(tabs.y + tabs.height).toBeGreaterThan(915 - 2);                    // on the bottom edge
+  await expect(page.locator('#exportJson')).toBeHidden();
+  await page.click('#menuBtn');
+  await expect(page.locator('#menuBtn')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#exportJson')).toBeVisible();
+  await page.click('#exportJson');
+  await expect(page.locator('#exportJson')).toBeHidden();                   // the menu closes after its job
+  await page.click('#menuBtn');
+  await page.click('#sheetBackdrop', { position: { x: 20, y: 100 } });      // a tap outside closes it too
+  await expect(page.locator('#exportJson')).toBeHidden();
+  await browser.close();
+});
+
+test('phone layout: + opens New protocol as a sheet; saving closes it and lists the protocol', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.click('#tabBook');
+  await expect(page.locator('#protocolForm')).toBeHidden();                 // only the list on a phone
+  await page.click('#tabToday');
+  await page.click('#addFab');
+  await expect(page.locator('#bookView')).toBeVisible();
+  await expect(page.locator('#protocolForm')).toBeVisible();
+  await expect(page.locator('#name')).toBeFocused();
+  await page.fill('#name', 'walk30');
+  await page.click('#protocolForm button[type=submit]');
+  await expect(page.locator('#protocolForm')).toBeHidden();
+  await expect(page.locator('#toast')).toHaveText(/Saved WALK30/);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
+  expect(saved.map(p => p.name)).toContain('WALK30');
+  await page.click('#addFab');
+  await page.click('#closeSheet');
+  await expect(page.locator('#protocolForm')).toBeHidden();
+  await browser.close();
+});
+
+test('phone back button: closes the sheet, then goes to Today, then leaves ARC', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  const back = () => page.evaluate(() => window.__back());
+  await page.click('#addFab');
+  await back();
+  await expect(page.locator('#protocolForm')).toBeHidden();
+  await expect(page.locator('#bookView')).toBeVisible();
+  await back();
+  await expect(page.locator('#todayView')).toBeVisible();
+  expect(await page.evaluate(() => window.__minimized)).toBe(0);
+  await back();
+  expect(await page.evaluate(() => window.__minimized)).toBe(1);
+
+  await page.click('#tabBook');
+  await page.locator('.entry button', { hasText: 'Delete' }).first().click();
+  await expect(page.locator('#deleteDialog')).toBeVisible();
+  await back();                                                             // a dialog closes first, nothing deleted
+  await expect(page.locator('#deleteDialog')).toBeHidden();
+  await expect(page.locator('#bookView')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')).length)).toBe(1);
+  await browser.close();
+});
+
+test('phone haptics: a tick and a tab switch each vibrate', async () => {
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
+  await page.locator('.today-item[data-id="270"] input[type=checkbox]').check();
+  await expect.poll(() => page.evaluate(() => window.__buzz)).toEqual(['MEDIUM']);
+  await page.click('#tabBook');
+  await expect.poll(() => page.evaluate(() => window.__buzz.length)).toBe(2);
   await browser.close();
 });

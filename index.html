@@ -15,7 +15,8 @@
     <p class="greeting" id="greeting"></p>
     <p class="sync" id="syncStatus" data-state="loading" role="status"></p>
   </div>
-  <div class="top-actions">
+  <button type="button" class="menu-btn" id="menuBtn" aria-label="Export and import" aria-expanded="false" aria-controls="topActions">⋮</button>
+  <div class="top-actions" id="topActions">
     <button type="button" class="btn" id="exportJson">Export JSON</button>
     <button type="button" class="btn" id="exportTxt">Export TXT</button>
     <label class="btn" for="importFile">Import JSON</label>
@@ -58,7 +59,10 @@
 
   <!-- ADD A PROTOCOL -->
   <section class="panel add" aria-labelledby="addTitle">
-    <h2 id="addTitle">New protocol</h2>
+    <div class="sheet-head">
+      <h2 id="addTitle">New protocol</h2>
+      <button type="button" class="sheet-close" id="closeSheet" aria-label="Close">✕</button>
+    </div>
 
     <form id="protocolForm" novalidate>
       <div class="field">
@@ -231,6 +235,8 @@
 </footer>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<button type="button" class="fab" id="addFab" aria-label="New protocol">+</button>
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
 
 <script src="app.js"></script>
 </body>
