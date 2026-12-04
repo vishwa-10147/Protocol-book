@@ -23,7 +23,9 @@ const proto = (id, name, extra = {}) => ({
 });
 
 // `release` is what GitHub's "latest release" answers, or a status number for an error.
-async function openPhone(book, permission = 'granted', release = 404) {
+// `freshInstall`: the one-time battery tip has not been shown yet. Off by default, because on a slow
+// machine that tip can land after a test's own action and replace the message the test checks.
+async function openPhone(book, permission = 'granted', release = 404, { freshInstall = false } = {}) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
   await page.route(`${ORIGIN}/**`, route => {
@@ -39,11 +41,12 @@ async function openPhone(book, permission = 'granted', release = 404) {
   });
   page.downloads = [];
   await page.route('https://github.com/**', route => { page.downloads.push(route.request().url()); route.fulfill({ body: 'apk' }); });
-  await page.addInitScript(([seed, perm]) => {
+  await page.addInitScript(([seed, perm, fresh]) => {
     // Seed once per test: a reload must see what the app left, not a fresh seed.
     if (!sessionStorage.getItem('__seeded')) {
       sessionStorage.setItem('__seeded', '1');
       if (seed) localStorage.setItem('protocolBook.v1', JSON.stringify(seed));
+      if (!fresh) localStorage.setItem('protocolBook.batteryTipShown', '1');
     }
     window.__pending = [];
     window.__calls = [];
@@ -99,7 +102,7 @@ async function openPhone(book, permission = 'granted', release = 404) {
       }, 300)),
       addListener: (event, cb) => { if (event === 'localNotificationActionPerformed') window.__onAction = cb; }
     } } };
-  }, [book, permission]);
+  }, [book, permission, freshInstall]);
   await page.goto(`${ORIGIN}/index.html`);
   const pending = () => page.evaluate(() => window.__pending);
   // What Android does when the user taps a button on notification `id`.
@@ -280,7 +283,7 @@ test('phone: buttons are registered before the first notification is scheduled',
 });
 
 test('phone: the battery tip shows once, when reminders first start', async () => {
-  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')]);
+  const { browser, page, pending } = await openPhone([proto(270, 'SLEEP8')], 'granted', 404, { freshInstall: true });
   await expect(page.locator('#toast')).toHaveText(/Unrestricted/);
   await page.reload();
   await expect.poll(async () => (await pending()).length).toBeGreaterThan(0);
@@ -290,7 +293,7 @@ test('phone: the battery tip shows once, when reminders first start', async () =
 });
 
 test('phone: no battery tip when notifications are not allowed', async () => {
-  const { browser, page } = await openPhone([proto(270, 'SLEEP8')], 'denied');
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8')], 'denied', 404, { freshInstall: true });
   await expect(page.locator('#phoneReminders')).toHaveText(/blocked/);
   await expect(page.locator('#toast')).not.toHaveText(/Unrestricted/);
   await browser.close();
