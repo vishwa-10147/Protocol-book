@@ -1006,6 +1006,18 @@ button.chip.steps-toggle[aria-expanded="true"] { border-color: var(--accent); }
 .h-day.is-today { outline: 1px solid var(--accent); outline-offset: 1px; }
 .history-key { display: flex; align-items: center; justify-content: flex-end; gap: 3px; margin-top: 6px; font-size: 0.78rem; color: var(--ink-soft); }
 .history-key .h-day { cursor: default; }
+.h-day.is-picked { outline: 2px solid var(--ink); outline-offset: 1px; }
+.history-day { margin-top: 12px; padding: 12px 14px; border: 1px solid rgba(95, 227, 255, 0.18); border-radius: 4px; background: rgba(95, 227, 255, 0.04); }
+.hd-title { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 8px; font-size: 0.95rem; }
+.hd-count { color: var(--active); }
+.hd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.hd-list li { display: flex; align-items: baseline; gap: 8px; font-size: 0.9rem; }
+.hd-mark { width: 1em; text-align: center; }
+.hd-done .hd-mark { color: var(--active); }
+.hd-missed { color: var(--ink-soft); }
+.hd-note { font-style: italic; color: var(--ink-soft); }
+.hd-note::before { content: '— '; }
+.hd-empty { margin: 0; color: var(--ink-soft); font-size: 0.9rem; }
 
 /* ---------- day notes on Today rows ---------- */
 

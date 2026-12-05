@@ -172,6 +172,18 @@ function historyDays(protocols, today, weeks = 53) {
   return days;
 }
 
+// One day of history: what was done, and which ACTIVE protocols that existed then were not, with notes.
+// shortcut: uses today's status, since the book keeps no status history; a protocol paused later counts as done-or-missed by today's state.
+function dayDetail(protocols, day) {
+  const done = [], missed = [];
+  for (const p of protocols || []) {
+    const note = (p.dayNotes || {})[day] || '';
+    if ((p.log || []).includes(day)) done.push({ name: p.name, note });
+    else if (p.status === 'ACTIVE' && dayKey(new Date(p.created)) <= day) missed.push({ name: p.name, note });
+  }
+  return { done, missed, total: done.length + missed.length };
+}
+
 // The last 7 days, oldest first, ending `today`: which were done. For the week strip on Today.
 function lastWeek(log, today) {
   return Array.from({ length: 7 }, (_, i) => {
@@ -752,15 +764,30 @@ function startApp() {
       title: `${day}: ${names.length} done`
     })));
     grid.scrollLeft = grid.scrollWidth;          // newest weeks in view, older ones a swipe away
+    showHistoryDay(historyPick);
+  }
+  // The tapped day stays open below the map (and follows ticks) until it is tapped again.
+  let historyPick = '';
+  function showHistoryDay(day) {
+    historyPick = day;
+    const box = $('historyDay');
+    $('historyGrid').querySelectorAll('.h-day').forEach(c => c.classList.toggle('is-picked', c.dataset.day === day));
+    box.hidden = !day;
+    if (!day) return box.replaceChildren();
+    const { done, missed, total } = dayDetail(book, day);
+    const when = new Date(day + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const row = (ok, { name, note }) => el('li', { class: ok ? 'hd-done' : 'hd-missed' },
+      el('span', { class: 'hd-mark', 'aria-label': ok ? 'done' : 'not done', text: ok ? '✓' : '✗' }),
+      el('span', { class: 'hd-name', text: name }),
+      note ? el('span', { class: 'hd-note', text: note }) : '');
+    box.replaceChildren(
+      el('h3', { class: 'hd-title' }, el('span', { text: when }), el('span', { class: 'hd-count', text: `${done.length} of ${total} done` })),
+      total ? el('ul', { class: 'hd-list' }, ...done.map(x => row(true, x)), ...missed.map(x => row(false, x)))
+        : el('p', { class: 'hd-empty', text: 'No active protocols yet on this day.' }));
   }
   $('historyGrid').addEventListener('click', ev => {
     const cell = ev.target.closest('.h-day');
-    if (!cell) return;
-    const day = cell.dataset.day;
-    const done = book.filter(p => p.log.includes(day)).map(p => p.name + (p.dayNotes[day] ? ` (${p.dayNotes[day]})` : ''));
-    const noted = book.filter(p => !p.log.includes(day) && p.dayNotes[day]).map(p => `${p.name} not done (${p.dayNotes[day]})`);
-    const when = new Date(day + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-    toast(done.length || noted.length ? `${when}: ${[...done, ...noted].join(', ')}` : `${when}: nothing done`);
+    if (cell) showHistoryDay(cell.dataset.day === historyPick ? '' : cell.dataset.day);
   });
 
   // A short note on how today went, kept per protocol per day in the book (so exports carry it).
@@ -1702,6 +1729,6 @@ if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, summaryReminders, cleanNotes, remindTimes, applyWidgetTicks, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, dayDetail, summaryReminders, cleanNotes, remindTimes, applyWidgetTicks, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }

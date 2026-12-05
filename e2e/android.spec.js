@@ -670,9 +670,10 @@ test('stats: each protocol in The book shows its best streak and the last 30 day
   await browser.close();
 });
 
-test('history map: a square per day for the past year; tapping one says what was done', async () => {
+test('history map: a square per day for the past year; tapping one lists what was done and missed', async () => {
   const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return todayKey(d); };
-  const { browser, page } = await openPhone([proto(270, 'SLEEP8', { log: [day(1), day(2)] }), proto(101, 'WALK', { log: [day(1)] })]);
+  const created = new Date(Date.now() - 30 * 86400000).toISOString();                         // both existed on those days
+  const { browser, page } = await openPhone([proto(270, 'SLEEP8', { created, log: [day(1), day(2)] }), proto(101, 'WALK', { created, log: [day(1)] })]);
   const grid = page.locator('#historyGrid');
   await expect(page.locator('#historySection')).toBeVisible();
   expect(await grid.locator('.h-day').count()).toBeGreaterThanOrEqual(365);
@@ -681,7 +682,14 @@ test('history map: a square per day for the past year; tapping one says what was
   await expect(grid.locator(`[data-day="${day(2)}"]`)).toHaveAttribute('data-level', '2');
   await expect(page.locator('#historySummary')).toHaveText('3 done on 2 days in the past year');
   await grid.locator(`[data-day="${day(1)}"]`).click();
-  await expect(page.locator('#toast')).toHaveText(/SLEEP8, WALK$/);
+  const panel = page.locator('#historyDay');
+  await expect(panel.locator('.hd-count')).toHaveText('2 of 2 done');
+  await expect(panel.locator('.hd-done .hd-name')).toHaveText(['SLEEP8', 'WALK']);
+  await grid.locator(`[data-day="${day(2)}"]`).click();                                       // another day replaces it
+  await expect(panel.locator('.hd-count')).toHaveText('1 of 2 done');
+  await expect(panel.locator('.hd-missed .hd-name')).toHaveText(['WALK']);
+  await grid.locator(`[data-day="${day(2)}"]`).click();                                       // tapping it again closes it
+  await expect(panel).toBeHidden();
   await page.locator('.today-item[data-id="101"] input[type=checkbox]').check();             // a tick shows up at once
   await expect(grid.locator('.h-day').last()).not.toHaveAttribute('data-level', '0');
   await browser.close();
@@ -697,7 +705,8 @@ test('day notes: a note on a Today row is saved in the book and shown on the his
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('protocolBook.v1')));
   expect(saved[0].dayNotes).toEqual({ [todayKey()]: 'Slept late' });
   await page.locator('#historyGrid .h-day').last().click();
-  await expect(page.locator('#toast')).toContainText('SLEEP8 not done (Slept late)');
+  await expect(page.locator('#historyDay .hd-missed')).toContainText('SLEEP8');
+  await expect(page.locator('#historyDay .hd-missed .hd-note')).toHaveText('Slept late');
   await page.locator('.today-item[data-id="270"] .note-btn').click();     // emptying it removes it
   await page.fill('#noteText', '');
   await page.click('#noteForm button[type=submit]');

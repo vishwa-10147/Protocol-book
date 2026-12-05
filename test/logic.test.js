@@ -165,6 +165,20 @@ test('historyDays: whole weeks from a Monday up to today, each day with what was
   assert.strictEqual(L.historyDays([], '2026-03-08', 1).length, 7);     // a Sunday ends a full week
 });
 
+test('dayDetail: what was done that day, and which active protocols that existed then were missed', () => {
+  const ps = [
+    { name: 'GYM', status: 'ACTIVE', created: '2026-03-01T06:00:00.000Z', log: ['2026-03-02'], dayNotes: { '2026-03-02': 'Legs' } },
+    { name: 'READ', status: 'ACTIVE', created: '2026-03-01T06:00:00.000Z', log: [], dayNotes: { '2026-03-02': 'Tired' } },
+    { name: 'NEW', status: 'ACTIVE', created: '2026-03-05T06:00:00.000Z', log: [] },     // not made yet on the 2nd
+    { name: 'OLD', status: 'IDLE', created: '2026-03-01T06:00:00.000Z', log: ['2026-03-02'] }  // paused now, still done then
+  ];
+  const d = L.dayDetail(ps, '2026-03-02');
+  assert.deepStrictEqual(d.done, [{ name: 'GYM', note: 'Legs' }, { name: 'OLD', note: '' }]);
+  assert.deepStrictEqual(d.missed, [{ name: 'READ', note: 'Tired' }]);
+  assert.strictEqual(d.total, 3);
+  assert.strictEqual(L.dayDetail([], '2026-03-02').total, 0);
+});
+
 test('several reminder times: kept sorted, each scheduled, first time keeps its old ids', () => {
   assert.deepStrictEqual(L.remindTimes('21:00 07:00 07:00'), ['07:00', '21:00']);
   assert.deepStrictEqual(L.remindTimes('07:00 08:00 09:00 10:00'), [], 'at most 3');
