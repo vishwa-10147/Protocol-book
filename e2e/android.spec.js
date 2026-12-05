@@ -93,9 +93,10 @@ async function openPhone(book, permission = 'granted', release = 404, { freshIns
       schedule: async ({ notifications }) => {
         window.__calls.push('schedule');
         window.__pending.push(...notifications.map(n => ({
-          id: n.id, title: n.title, at: n.schedule.at.toISOString(), extra: n.extra, actionTypeId: n.actionTypeId
+          id: n.id, title: n.title, at: n.schedule.at.toISOString(), extra: n.extra, actionTypeId: n.actionTypeId, channelId: n.channelId
         })));
       },
+      createChannel: async channel => { window.__channels = [...(window.__channels || []), channel]; },
       checkExactNotificationSetting: async () => ({ exact_alarm: 'granted' }),
       // Slow on purpose: Android attaches buttons at schedule time, so this must finish first.
       registerActionTypes: ({ types }) => new Promise(r => setTimeout(() => {
@@ -212,6 +213,10 @@ test('phone: each notification has OK, Hold and Cancel buttons', async () => {
   expect((await pending()).every(n => n.actionTypeId === 'PROTOCOL')).toBe(true);
   const types = await page.evaluate(() => window.__actionTypes);
   expect(types[0].actions.map(a => a.title)).toEqual(['OK', 'Hold 5 min', 'Cancel']);
+  // A pop-up channel (importance 4), so reminders ring on time instead of landing silently in the shade.
+  const channels = await page.evaluate(() => window.__channels);
+  expect(channels).toEqual([expect.objectContaining({ id: 'reminders', importance: 4, vibration: true })]);
+  expect((await pending()).every(n => n.channelId === 'reminders')).toBe(true);
   await browser.close();
 });
 

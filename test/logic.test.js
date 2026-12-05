@@ -90,6 +90,7 @@ test('phone reminders skip muted protocols and carry the OK/Hold/Cancel buttons'
   const plan = L.phoneReminders([p(101, '09:00'), p(102, '09:00')], now, 1, { muted: [102] });
   assert.deepStrictEqual(plan.map(n => n.id), [10100]);
   assert.strictEqual(plan[0].actionTypeId, 'PROTOCOL');
+  assert.strictEqual(plan[0].channelId, 'reminders');   // the pop-up channel, not Android's silent default
   assert.deepStrictEqual(plan[0].extra, { pid: 101, day: '2026-11-29' });
 });
 

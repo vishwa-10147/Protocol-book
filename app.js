@@ -196,13 +196,15 @@ function streak(log, today = dayKey()) {
 // A snooze is { at, day }: it keeps its alert's day, so a Hold past midnight still counts for that day.
 // shortcut: alerts stop after `days` days if the app is never opened; a native daily job would fix that.
 const SNOOZE_SLOT = 99;
+// Android fixes a channel's importance when it is first made, so a pop-up channel needs its own new id.
+const REMIND_CHANNEL = 'reminders';
 function phoneReminders(protocols, now = new Date(), days = 14, { muted = [], snoozed = {} } = {}) {
   const out = [];
   const off = new Set(muted);
   const live = (protocols || []).filter(p => p && p.status === 'ACTIVE' && remindTimes(p.remind).length && !off.has(p.id));
   const bodyOf = p => [p.trigger, p.working].map(s => String(s || '').split('\n').map(x => x.trim()).find(Boolean)).find(Boolean) || 'Time for this protocol.';
   const alert = (p, id, at, day) => ({
-    id, title: `${p.id} ${p.name}`, body: bodyOf(p), actionTypeId: 'PROTOCOL',
+    id, title: `${p.id} ${p.name}`, body: bodyOf(p), actionTypeId: 'PROTOCOL', channelId: REMIND_CHANNEL,
     extra: { pid: p.id, day }, schedule: { at, allowWhileIdle: true }
   });
   for (const p of live) {
@@ -237,7 +239,7 @@ function summaryReminders(protocols, now = new Date(), days = 14, at = '') {
     const open = (protocols || []).filter(p => p && p.status === 'ACTIVE' && !(p.log || []).includes(day));
     if (when <= now || !open.length) continue;
     out.push({
-      id: d + 1, title: `Today: ${open.length} protocol${open.length === 1 ? '' : 's'}`,
+      id: d + 1, title: `Today: ${open.length} protocol${open.length === 1 ? '' : 's'}`, channelId: REMIND_CHANNEL,
       body: open.map(p => p.name).join(', '), schedule: { at: when, allowWhileIdle: true }
     });
   }
@@ -1464,9 +1466,15 @@ function startApp() {
   const TIP_KEY = 'protocolBook.batteryTipShown';
   const HOLD_MINUTES = 5;
   // Android attaches a notification's buttons when it is scheduled, so register them first.
-  let notifyChain = !notify ? Promise.resolve() : notify.registerActionTypes({ types: [{ id: 'PROTOCOL', actions: [
-    { id: 'ok', title: 'OK' }, { id: 'hold', title: `Hold ${HOLD_MINUTES} min` }, { id: 'cancel', title: 'Cancel' }
-  ] }] }).catch(err => toast(`Notification buttons not set: ${err.message}`));
+  // The default channel only drops a silent line in the shade; reminders must pop up, ring and vibrate.
+  let notifyChain = !notify ? Promise.resolve() : Promise.all([
+    notify.createChannel({ id: REMIND_CHANNEL, name: 'Reminders', description: 'Protocol reminders at their set times',
+      importance: 4, visibility: 1, vibration: true })
+      .catch(err => toast(`Reminder channel not set: ${err.message}`)),
+    notify.registerActionTypes({ types: [{ id: 'PROTOCOL', actions: [
+      { id: 'ok', title: 'OK' }, { id: 'hold', title: `Hold ${HOLD_MINUTES} min` }, { id: 'cancel', title: 'Cancel' }
+    ] }] }).catch(err => toast(`Notification buttons not set: ${err.message}`))
+  ]);
 
   // Replaces every pending alert with a fresh plan, so ticks, edits and deletes take effect at once.
   function syncPhoneReminders() {
