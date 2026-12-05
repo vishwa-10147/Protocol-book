@@ -179,6 +179,33 @@ test('dayDetail: what was done that day, and which active protocols that existed
   assert.strictEqual(L.dayDetail([], '2026-03-02').total, 0);
 });
 
+test('weekReport: this week from Monday to today beside the whole of last week, per active protocol', () => {
+  const made = '2026-02-01T06:00:00.000Z';
+  const ps = [
+    // Today is Wednesday 2026-03-04, so this week is Mon 2 to Wed 4 (3 days due) and last week is 23 Feb to 1 Mar.
+    { name: 'GYM', status: 'ACTIVE', created: made, log: ['2026-03-02', '2026-03-03', '2026-03-04', '2026-02-23', '2026-02-24'] },
+    { name: 'READ', status: 'ACTIVE', created: made, log: ['2026-03-02', '2026-02-23', '2026-02-24', '2026-02-25', '2026-02-26'] },
+    { name: 'NEW', status: 'ACTIVE', created: '2026-03-03T06:00:00.000Z', log: ['2026-03-03'] },   // due 2 days this week, none last
+    { name: 'OFF', status: 'IDLE', created: made, log: ['2026-03-02'] }                            // paused: left out
+  ];
+  const r = L.weekReport(ps, '2026-03-04');
+  assert.strictEqual(r.thisStart, '2026-03-02');
+  assert.strictEqual(r.lastStart, '2026-02-23');
+  assert.strictEqual(r.lastEnd, '2026-03-01');
+  assert.deepStrictEqual(r.rows.map(x => x.name), ['GYM', 'NEW', 'READ']);   // best this week first
+  assert.deepStrictEqual(r.rows[0].now, { done: 3, due: 3, pct: 100 });
+  assert.deepStrictEqual(r.rows[0].prev, { done: 2, due: 7, pct: 29 });
+  assert.deepStrictEqual(r.rows[1].now, { done: 1, due: 2, pct: 50 });
+  assert.deepStrictEqual(r.rows[1].prev, { done: 0, due: 0, pct: null });
+  assert.deepStrictEqual(r.now, { done: 5, due: 8, pct: 63 });
+  assert.deepStrictEqual(r.prev, { done: 6, due: 14, pct: 43 });
+  assert.strictEqual(r.best.name, 'GYM');
+  assert.strictEqual(r.worst.name, 'READ');
+  const level = L.weekReport([ps[0]], '2026-03-04');
+  assert.strictEqual(level.worst, null);                                     // one protocol: nothing to compare
+  assert.strictEqual(L.weekReport([], '2026-03-04').now.pct, null);
+});
+
 test('several reminder times: kept sorted, each scheduled, first time keeps its old ids', () => {
   assert.deepStrictEqual(L.remindTimes('21:00 07:00 07:00'), ['07:00', '21:00']);
   assert.deepStrictEqual(L.remindTimes('07:00 08:00 09:00 10:00'), [], 'at most 3');

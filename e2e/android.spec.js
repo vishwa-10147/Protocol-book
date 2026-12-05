@@ -695,6 +695,27 @@ test('history map: a square per day for the past year; tapping one lists what wa
   await browser.close();
 });
 
+test('weekly report: this week against last week, best first, and it follows a tick at once', async () => {
+  const back = n => { const d = new Date(); d.setDate(d.getDate() - n); return todayKey(d); };
+  const monday = (new Date().getDay() + 6) % 7;                    // days since this Monday
+  const lastWeek = [7, 8, 9, 10, 11, 12, 13].map(n => back(monday + n - 6));
+  const created = new Date(Date.now() - 30 * 86400000).toISOString();
+  const { browser, page } = await openPhone([
+    proto(270, 'SLEEP8', { created, log: lastWeek }),                // every day last week, nothing yet this week
+    proto(101, 'WALK', { created, log: lastWeek.slice(0, 2) })
+  ]);
+  await expect(page.locator('#weekSection')).toBeVisible();
+  await expect(page.locator('#weekSummary')).toContainText('0% done');
+  await expect(page.locator('#weekSummary')).toContainText('vs last week (64%)');           // 9 of 14
+  await expect(page.locator('.wk-row')).toHaveCount(2);
+  await expect(page.locator('.wk-row[data-name="SLEEP8"] .wk-change')).toHaveClass(/down/);
+  await page.locator('.today-item[data-id="101"] input[type=checkbox]').check();
+  await expect(page.locator('.wk-row').first()).toHaveAttribute('data-name', 'WALK');      // best this week moves up
+  await expect(page.locator('.wk-row[data-name="WALK"] .wk-count')).toHaveText(`1/${monday + 1}`);
+  await expect(page.locator('.wk-best')).toHaveText(/^Best: WALK/);
+  await browser.close();
+});
+
 test('day notes: a note on a Today row is saved in the book and shown on the history map', async () => {
   const { browser, page } = await openPhone([proto(270, 'SLEEP8')]);
   await page.locator('.today-item[data-id="270"] .note-btn').click();

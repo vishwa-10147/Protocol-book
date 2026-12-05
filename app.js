@@ -184,6 +184,38 @@ function dayDetail(protocols, day) {
   return { done, missed, total: done.length + missed.length };
 }
 
+// The weekly report: this week (Monday to today) beside the whole of last week, for each ACTIVE
+// protocol. A day is due once the protocol exists; `pct` is null when nothing was due.
+function weekReport(protocols, today) {
+  const [y, m, d] = today.split('-').map(Number);
+  const thisStart = addDays(today, -((new Date(y, m - 1, d).getDay() + 6) % 7));
+  const lastStart = addDays(thisStart, -7), lastEnd = addDays(thisStart, -1);
+  const pct = (done, due) => due ? Math.round((done / due) * 100) : null;
+  const tally = (p, from, to) => {
+    const made = dayKey(new Date(p.created)), log = new Set(p.log || []);
+    let due = 0, done = 0;
+    for (let day = from; day <= to && day <= today; day = addDays(day, 1)) {
+      if (day < made) continue;
+      due++;
+      if (log.has(day)) done++;
+    }
+    return { done, due, pct: pct(done, due) };
+  };
+  const rows = (protocols || []).filter(p => p.status === 'ACTIVE')
+    .map(p => ({ name: p.name, now: tally(p, thisStart, today), prev: tally(p, lastStart, lastEnd) }))
+    .filter(r => r.now.due || r.prev.due)
+    .sort((a, b) => (b.now.pct ?? -1) - (a.now.pct ?? -1) || a.name.localeCompare(b.name));
+  const sum = key => {
+    const done = rows.reduce((n, r) => n + r[key].done, 0), due = rows.reduce((n, r) => n + r[key].due, 0);
+    return { done, due, pct: pct(done, due) };
+  };
+  const ranked = rows.filter(r => r.now.due), best = ranked[0] || null, low = ranked[ranked.length - 1];
+  return {
+    thisStart, lastStart, lastEnd, rows, now: sum('now'), prev: sum('prev'),
+    best, worst: best && low.now.pct < best.now.pct ? low : null      // no "needs work" when all are level
+  };
+}
+
 // The last 7 days, oldest first, ending `today`: which were done. For the week strip on Today.
 function lastWeek(log, today) {
   return Array.from({ length: 7 }, (_, i) => {
@@ -680,6 +712,7 @@ function startApp() {
     $('todayList').replaceChildren(...active.map(todayNode));
     $('todayEmpty').hidden = active.length > 0;
     renderHistory();
+    renderWeek();
 
     const due = book.filter(p => reviewDue(p)).sort((a, b) => a.id - b.id);
     $('reviewSection').hidden = due.length === 0;
@@ -766,6 +799,30 @@ function startApp() {
     grid.scrollLeft = grid.scrollWidth;          // newest weeks in view, older ones a swipe away
     showHistoryDay(historyPick);
   }
+  // This week against last week: the overall rate, the best and weakest protocol, and a bar for each.
+  function renderWeek() {
+    const r = weekReport(book, today);
+    $('weekSection').hidden = !r.rows.length;
+    if (!r.rows.length) return;
+    const short = day => new Date(day + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    const change = (now, prev) => now === null || prev === null ? '' : now > prev ? `▲ ${now - prev}` : now < prev ? `▼ ${prev - now}` : '=';
+    const vs = change(r.now.pct, r.prev.pct);
+    $('weekSummary').textContent = `${short(r.thisStart)} – ${short(today)}: ${r.now.pct ?? 0}% done` +
+      (r.prev.pct === null ? '' : ` · ${vs} vs last week (${r.prev.pct}%)`);
+    $('weekPicks').replaceChildren(
+      r.best ? el('span', { class: 'wk-best', text: `Best: ${r.best.name} ${r.best.now.pct}%` }) : '',
+      r.worst ? el('span', { class: 'wk-worst', text: `Needs work: ${r.worst.name} ${r.worst.now.pct}%` }) : '');
+    $('weekList').replaceChildren(...r.rows.map(({ name, now, prev }) => {
+      const d = change(now.pct, prev.pct);
+      return el('li', { class: 'wk-row', 'data-name': name },
+        el('span', { class: 'wk-name', text: name }),
+        el('progress', { class: 'wk-bar', max: String(Math.max(now.due, 1)), value: String(now.done), 'aria-label': `${name}: ${now.done} of ${now.due} days this week` }),
+        el('span', { class: 'wk-count', text: `${now.done}/${now.due}` }),
+        el('span', { class: 'wk-change' + (d.startsWith('▲') ? ' up' : d.startsWith('▼') ? ' down' : ''),
+          title: prev.pct === null ? 'Nothing due last week' : `Last week ${prev.done}/${prev.due} (${prev.pct}%)`, text: d || 'new' }));
+    }));
+  }
+
   // The tapped day stays open below the map (and follows ticks) until it is tapped again.
   let historyPick = '';
   function showHistoryDay(day) {
@@ -1729,6 +1786,6 @@ if (typeof document !== 'undefined') startApp();
 if (typeof module !== 'undefined') {
   module.exports = {
     sha256Hex, hashId, suggestNames, nameProblem, findClash, normalizeName,
-    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, dayDetail, summaryReminders, cleanNotes, remindTimes, applyWidgetTicks, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
+    dayKey, addDays, streak, lastWeek, protocolStats, historyDays, dayDetail, weekReport, summaryReminders, cleanNotes, remindTimes, applyWidgetTicks, backupName, oldBackups, reviewDue, phoneReminders, isNewer, parseTags, tagsProblem, cleanEntry, cleanList, REVIEW_DAYS
   };
 }
