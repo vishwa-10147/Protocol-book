@@ -29,7 +29,7 @@
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/preferences": "^8.0.1",
     "@playwright/test": "1.65.1",
-    "electron": "45.5.0",
+    "electron": "45.6.0",
     "electron-builder": "26.18.0"
   },
   "build": {
